@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 from PIL import Image
 import pytz
-from tradingview_screener import Query, Column
+from tv_screener import Query, Column
 from playwright.async_api import async_playwright
 try:  # live feed ke kantor 3D Aranter (tidak aktif tanpa LIVE_PUSH_URL & LIVE_TOKEN)
     from live_feed import emit as live_emit, flush as live_flush, stock_entry as live_entry
