@@ -3,20 +3,20 @@
 
 //@version=6
 indicator(
-     title              = "Rally Good + MACD Divergences Aranter",
-     shorttitle         = "RallyGood + MACD Aranter",
-     overlay            = false,
-     max_labels_count   = 100,
+     title               = "Rally Good + MACD Divergences Aranter",
+     shorttitle          = "RallyGood + MACD Aranter",
+     overlay             = false,
+     max_labels_count    = 100,
      max_polylines_count = 5,
-     max_bars_back      = 2000
+     max_bars_back       = 2000
  )
 
 // ============================================================================
-// GRUP 1: INPUT RALLY GOOD (RS LINE, DOT GREEN, DOT RED & RATING)
+// GRUP 1: INPUT RALLY GOOD (DOT GREEN, DOT RED & GARIS RS)
 // ============================================================================
-string GRP_RG         = "1. Rally Good (RS Line & Dots)"
-bool   showRallyGood  = input.bool(true, title="Show Rally Good (RS Line & Dots)", group=GRP_RG)
-bool   hideRating     = input.bool(false, title="Hide Signal Rating Label", group=GRP_RG)
+string GRP_RG         = "1. Rally Good (Dots & RS Line)"
+bool   showDots       = input.bool(true, title="Show Dot Green & Dot Red", group=GRP_RG)
+bool   showRsLine     = input.bool(true, title="Show White RS Line", group=GRP_RG)
 float  rgSrc          = input.source(close, title="RS Source", group=GRP_RG)
 string compSym        = input.symbol("IDX:COMPOSITE", title="Comparative Symbol", group=GRP_RG)
 int    barsBack       = input.int(233, title="No of Bars Back", minval=10, maxval=1500, group=GRP_RG)
@@ -24,8 +24,8 @@ color  rsLineColor    = input.color(color.white, title="RS Line Color", group=GR
 int    rsLineWidth    = input.int(2, title="RS Line Width", minval=1, maxval=4, group=GRP_RG)
 bool   showRedPrice   = input.bool(true, title="Show Dot Red Price", group=GRP_RG)
 bool   showGreenPrice = input.bool(false, title="Show Dot Green Price", group=GRP_RG)
-string redDotSizeOpt  = input.string("Small", title="Dot Red Size", options=["Tiny", "Small", "Normal"], group=GRP_RG)
-string grnDotSizeOpt  = input.string("Small", title="Dot Green Size", options=["Tiny", "Small", "Normal"], group=GRP_RG)
+string redDotSizeOpt  = input.string("Large", title="Ukuran Dot Red", options=["Small", "Normal", "Large", "Huge"], group=GRP_RG)
+string grnDotSizeOpt  = input.string("Large", title="Ukuran Dot Green", options=["Small", "Normal", "Large", "Huge"], group=GRP_RG)
 
 // ============================================================================
 // GRUP 2: INPUT MACD & DIVERGENCES (@DaviddTech Ported to Pine v6)
@@ -59,10 +59,11 @@ color  col_fall_below = input.color(#FF5252, title="Fall", group=GRP_COL, inline
 
 getDotSize(string sz) =>
     switch sz
-        "Tiny"   => size.tiny
         "Small"  => size.small
         "Normal" => size.normal
-        => size.small
+        "Large"  => size.large
+        "Huge"   => size.huge
+        => size.large
 
 // ============================================================================
 // PERHITUNGAN MACD & DIVERGENCES
@@ -202,7 +203,7 @@ plotshape(
  )
 
 // ============================================================================
-// PERHITUNGAN RALLY GOOD (RS LINE, DOT GREEN, DOT RED & RATING 1-99)
+// PERHITUNGAN RALLY GOOD (RS LINE, DOT GREEN & DOT RED)
 // ============================================================================
 float compClose = request.security(compSym, timeframe.period, close)
 max_bars_back(rgSrc, 2000)
@@ -212,7 +213,7 @@ max_bars_back(compClose, 2000)
 float rs = (not na(compClose) and compClose != 0.0) ? (rgSrc / compClose) : na
 max_bars_back(rs, 2000)
 
-// Simpan juga nilai RS murni di Data Window agar tetap terbaca presisi
+// Simpan nilai RS murni di Data Window
 plot(rs, title="Raw RS Value", display=display.data_window)
 
 int   hb        = ta.highestbars(rs, barsBack)
@@ -220,42 +221,23 @@ int   lb        = ta.lowestbars(rs, barsBack)
 float rsHighest = ta.highest(rs, barsBack)
 float rsLowest  = ta.lowest(rs, barsBack)
 
-// Rentang vertikal panel MACD selama 233 bar terakhir untuk auto-scaling proporsional RS Line
+// Hitung batas paling atas & paling bawah seluruh panel yang tampil di layar
+int   visWindow    = 300
 float macdElemHigh = math.max(macd, math.max(signal, hist))
 float macdElemLow  = math.min(macd, math.min(signal, hist))
-float macdPaneTop  = ta.highest(macdElemHigh, barsBack)
-float macdPaneBot  = ta.lowest(macdElemLow, barsBack)
-
-// Rating Sinyal Skala 1 - 99
-int q1 = math.max(1, int(math.round(barsBack * 0.25)))
-int q2 = math.max(2, int(math.round(barsBack * 0.50)))
-int q3 = math.max(3, int(math.round(barsBack * 0.75)))
-int q4 = barsBack
-
-float sQ1 = (bar_index >= q1 and not na(rgSrc[q1]) and rgSrc[q1] != 0.0) ? (rgSrc / rgSrc[q1]) : 1.0
-float sQ2 = (bar_index >= q2 and not na(rgSrc[q2]) and rgSrc[q2] != 0.0) ? (rgSrc / rgSrc[q2]) : 1.0
-float sQ3 = (bar_index >= q3 and not na(rgSrc[q3]) and rgSrc[q3] != 0.0) ? (rgSrc / rgSrc[q3]) : 1.0
-float sQ4 = (bar_index >= q4 and not na(rgSrc[q4]) and rgSrc[q4] != 0.0) ? (rgSrc / rgSrc[q4]) : 1.0
-
-float cQ1 = (bar_index >= q1 and not na(compClose[q1]) and compClose[q1] != 0.0) ? (compClose / compClose[q1]) : 1.0
-float cQ2 = (bar_index >= q2 and not na(compClose[q2]) and compClose[q2] != 0.0) ? (compClose / compClose[q2]) : 1.0
-float cQ3 = (bar_index >= q3 and not na(compClose[q3]) and compClose[q3] != 0.0) ? (compClose / compClose[q3]) : 1.0
-float cQ4 = (bar_index >= q4 and not na(compClose[q4]) and compClose[q4] != 0.0) ? (compClose / compClose[q4]) : 1.0
-
-float stockScore = 0.4 * sQ1 + 0.2 * sQ2 + 0.2 * sQ3 + 0.2 * sQ4
-float compScore  = 0.4 * cQ1 + 0.2 * cQ2 + 0.2 * cQ3 + 0.2 * cQ4
-float rawRatio   = compScore != 0.0 ? (stockScore / compScore) : 1.0
-int   rsRating   = int(math.round(math.min(99.0, math.max(1.0, 50.0 + (rawRatio - 1.0) * 100.0))))
+float macdPaneTop  = ta.highest(macdElemHigh, visWindow)
+float macdPaneBot  = ta.lowest(macdElemLow, visWindow)
+float rsVisTop     = ta.highest(rs, visWindow)
+float rsVisBot     = ta.lowest(rs, visWindow)
 
 // ============================================================================
-// RENDERING AUTO-SCALED RS LINE + DOT GREEN + DOT RED + RATING DI PANEL SAMA
+// RENDERING: DOT RED DI PALING ATAS, DOT GREEN DI PALING BAWAH, & GARIS PUTIH OPSIONAL
 // ============================================================================
 var polyline rsPoly        = na
 var label    redDotLbl     = na
 var label    redPriceLbl   = na
 var label    greenDotLbl   = na
 var label    greenPriceLbl = na
-var label    ratingLbl     = na
 
 if barstate.islast
     polyline.delete(rsPoly)
@@ -263,123 +245,111 @@ if barstate.islast
     label.delete(redPriceLbl)
     label.delete(greenDotLbl)
     label.delete(greenPriceLbl)
-    label.delete(ratingLbl)
 
-    if showRallyGood and not na(rsHighest) and not na(rsLowest)
-        // Gunakan skala MACD jika MACD aktif, atau skala RS asli jika MACD disembunyikan
-        float targetTop = (showMacd and not na(macdPaneTop)) ? macdPaneTop : rsHighest
-        float targetBot = (showMacd and not na(macdPaneBot)) ? macdPaneBot : rsLowest
-        float rsSpan    = (rsHighest - rsLowest) != 0.0 ? (rsHighest - rsLowest) : 1.0
-        float paneSpan  = (targetTop - targetBot) != 0.0 ? (targetTop - targetBot) : 1.0
+    if not na(rsHighest) and not na(rsLowest)
+        float baseTop  = (showMacd and not na(macdPaneTop)) ? macdPaneTop : (not na(rsVisTop) ? rsVisTop : rsHighest)
+        float baseBot  = (showMacd and not na(macdPaneBot)) ? macdPaneBot : (not na(rsVisBot) ? rsVisBot : rsLowest)
+        float paneSpan = (baseTop - baseBot) != 0.0 ? (baseTop - baseBot) : 1.0
+        float rsSpan   = (rsHighest - rsLowest) != 0.0 ? (rsHighest - rsLowest) : 1.0
 
-        // Gambar kurva putih RS Line utuh tanpa distorsi (skala linier seragam dari kiri ke kanan)
-        int maxDraw = math.min(bar_index, math.max(barsBack + 150, 450))
-        array<chart.point> pts = array.new<chart.point>()
-        for step = 0 to maxDraw
-            int k = maxDraw - step
-            float rVal = rs[k]
-            if not na(rVal)
-                float yScaled = targetBot + ((rVal - rsLowest) / rsSpan) * paneSpan
-                array.push(pts, chart.point.from_index(bar_index - k, yScaled))
+        // Posisi tetap: Dot Red selalu di langit-langit PALING ATAS, Dot Green selalu di lantai PALING BAWAH
+        float topCeilingY = baseTop + (paneSpan * 0.15)
+        float botFloorY   = baseBot - (paneSpan * 0.15)
 
-        if array.size(pts) > 1
-            rsPoly := polyline.new(
-                 points     = pts,
-                 closed     = false,
-                 curved     = false,
-                 xloc       = xloc.bar_index,
-                 line_color = rsLineColor,
-                 line_width = rsLineWidth
-             )
+        // Opsional: Garis putih RS Line (bisa dimatikan tanpa memengaruhi kemunculan Dot Green / Dot Red)
+        if showRsLine
+            int maxDraw = math.min(bar_index, math.max(barsBack + 150, 450))
+            array<chart.point> pts = array.new<chart.point>()
+            for step = 0 to maxDraw
+                int k = maxDraw - step
+                float rVal = rs[k]
+                if not na(rVal)
+                    float yScaled = baseBot + ((rVal - rsLowest) / rsSpan) * paneSpan
+                    array.push(pts, chart.point.from_index(bar_index - k, yScaled))
 
-        // 1. DOT RED + Harga Saham Sewaktu Dot Red
-        if not na(hb) and hb < 0 and (bar_index + hb >= 0)
-            int    redBarsAgo = math.abs(hb)
-            float  redPrice   = close[redBarsAgo]
-            float  redY       = targetBot + ((rsHighest - rsLowest) / rsSpan) * paneSpan
-            float  redChgPct  = (not na(redPrice) and redPrice != 0.0) ? ((close - redPrice) / redPrice) * 100.0 : na
-            string redPrcStr  = str.tostring(redPrice, format.mintick)
-            string redChgStr  = not na(redChgPct) ? " (" + (redChgPct >= 0 ? "+" : "") + str.tostring(redChgPct, "#.##") + "%)" : ""
-            string redTip     = "Dot Red — Harga: " + redPrcStr + redChgStr + "\nPuncak RS " + str.tostring(barsBack) + " Bar (" + str.tostring(redBarsAgo) + " bar lalu)"
+            if array.size(pts) > 1
+                rsPoly := polyline.new(
+                     points     = pts,
+                     closed     = false,
+                     curved     = false,
+                     xloc       = xloc.bar_index,
+                     line_color = rsLineColor,
+                     line_width = rsLineWidth
+                 )
 
-            redDotLbl := label.new(
-                 x         = bar_index + hb,
-                 y         = redY,
-                 text      = "●",
-                 xloc      = xloc.bar_index,
-                 yloc      = yloc.price,
-                 color     = color.new(color.black, 100),
-                 style     = label.style_label_center,
-                 textcolor = color.rgb(242, 54, 69),
-                 size      = getDotSize(redDotSizeOpt),
-                 tooltip   = redTip
-             )
+        // Sinyal Titik (Waktu keluarnya 100% murni dari rumus RS 233-bar, terlepas garis putih aktif atau mati)
+        if showDots
+            // 1. DOT RED — Selalu di Paling Atas Panel + Harga Saham Sewaktu Dot Red
+            if not na(hb) and hb < 0 and (bar_index + hb >= 0)
+                int    redBarsAgo = math.abs(hb)
+                float  redPrice   = close[redBarsAgo]
+                float  redChgPct  = (not na(redPrice) and redPrice != 0.0) ? ((close - redPrice) / redPrice) * 100.0 : na
+                string redPrcStr  = str.tostring(redPrice, format.mintick)
+                string redChgStr  = not na(redChgPct) ? " (" + (redChgPct >= 0 ? "+" : "") + str.tostring(redChgPct, "#.##") + "%)" : ""
+                string redTip     = "Dot Red — Harga: " + redPrcStr + redChgStr + "\nPuncak RS " + str.tostring(barsBack) + " Bar (" + str.tostring(redBarsAgo) + " bar lalu)"
 
-            if showRedPrice and not na(redPrice)
-                redPriceLbl := label.new(
+                redDotLbl := label.new(
                      x         = bar_index + hb,
-                     y         = redY,
-                     text      = redPrcStr,
+                     y         = topCeilingY,
+                     text      = "●",
                      xloc      = xloc.bar_index,
                      yloc      = yloc.price,
                      color     = color.new(color.black, 100),
-                     style     = label.style_label_down,
-                     textcolor = color.rgb(255, 128, 138),
-                     size      = size.small,
+                     style     = label.style_label_center,
+                     textcolor = color.rgb(242, 54, 69),
+                     size      = getDotSize(redDotSizeOpt),
                      tooltip   = redTip
                  )
 
-        // 2. DOT GREEN + Opsional Harga Saham Sewaktu Dot Green
-        if not na(lb) and lb < 0 and (bar_index + lb >= 0)
-            int    grnBarsAgo = math.abs(lb)
-            float  grnPrice   = close[grnBarsAgo]
-            float  grnY       = targetBot + ((rsLowest - rsLowest) / rsSpan) * paneSpan
-            float  grnChgPct  = (not na(grnPrice) and grnPrice != 0.0) ? ((close - grnPrice) / grnPrice) * 100.0 : na
-            string grnPrcStr  = str.tostring(grnPrice, format.mintick)
-            string grnChgStr  = not na(grnChgPct) ? " (" + (grnChgPct >= 0 ? "+" : "") + str.tostring(grnChgPct, "#.##") + "%)" : ""
-            string grnTip     = "Dot Green — Harga: " + grnPrcStr + grnChgStr + "\nDasar Pantulan RS " + str.tostring(barsBack) + " Bar (" + str.tostring(grnBarsAgo) + " bar lalu)"
+                if showRedPrice and not na(redPrice)
+                    redPriceLbl := label.new(
+                         x         = bar_index + hb,
+                         y         = topCeilingY,
+                         text      = "  " + redPrcStr,
+                         xloc      = xloc.bar_index,
+                         yloc      = yloc.price,
+                         color     = color.new(color.black, 100),
+                         style     = label.style_label_left,
+                         textcolor = color.rgb(255, 128, 138),
+                         size      = size.small,
+                         tooltip   = redTip
+                     )
 
-            greenDotLbl := label.new(
-                 x         = bar_index + lb,
-                 y         = grnY,
-                 text      = "●",
-                 xloc      = xloc.bar_index,
-                 yloc      = yloc.price,
-                 color     = color.new(color.black, 100),
-                 style     = label.style_label_center,
-                 textcolor = color.rgb(76, 175, 80),
-                 size      = getDotSize(grnDotSizeOpt),
-                 tooltip   = grnTip
-             )
+            // 2. DOT GREEN — Selalu di Paling Bawah Panel
+            if not na(lb) and lb < 0 and (bar_index + lb >= 0)
+                int    grnBarsAgo = math.abs(lb)
+                float  grnPrice   = close[grnBarsAgo]
+                float  grnChgPct  = (not na(grnPrice) and grnPrice != 0.0) ? ((close - grnPrice) / grnPrice) * 100.0 : na
+                string grnPrcStr  = str.tostring(grnPrice, format.mintick)
+                string grnChgStr  = not na(grnChgPct) ? " (" + (grnChgPct >= 0 ? "+" : "") + str.tostring(grnChgPct, "#.##") + "%)" : ""
+                string grnTip     = "Dot Green — Harga: " + grnPrcStr + grnChgStr + "\nDasar Pantulan RS " + str.tostring(barsBack) + " Bar (" + str.tostring(grnBarsAgo) + " bar lalu)"
 
-            if showGreenPrice and not na(grnPrice)
-                greenPriceLbl := label.new(
+                greenDotLbl := label.new(
                      x         = bar_index + lb,
-                     y         = grnY,
-                     text      = grnPrcStr,
+                     y         = botFloorY,
+                     text      = "●",
                      xloc      = xloc.bar_index,
                      yloc      = yloc.price,
                      color     = color.new(color.black, 100),
-                     style     = label.style_label_up,
-                     textcolor = color.rgb(129, 212, 133),
-                     size      = size.small,
+                     style     = label.style_label_center,
+                     textcolor = color.rgb(76, 175, 80),
+                     size      = getDotSize(grnDotSizeOpt),
                      tooltip   = grnTip
                  )
 
-        // 3. Label Rating Sinyal di Ujung Kanan RS Line
-        if not hideRating and not na(rs)
-            float curRsY = targetBot + ((rs - rsLowest) / rsSpan) * paneSpan
-            ratingLbl := label.new(
-                 x         = bar_index,
-                 y         = curRsY,
-                 text      = "rating sinyal: " + str.tostring(rsRating),
-                 xloc      = xloc.bar_index,
-                 yloc      = yloc.price,
-                 color     = color.rgb(41, 98, 255),
-                 style     = label.style_label_left,
-                 textcolor = color.white,
-                 size      = size.normal
-             )
+                if showGreenPrice and not na(grnPrice)
+                    greenPriceLbl := label.new(
+                         x         = bar_index + lb,
+                         y         = botFloorY,
+                         text      = "  " + grnPrcStr,
+                         xloc      = xloc.bar_index,
+                         yloc      = yloc.price,
+                         color     = color.new(color.black, 100),
+                         style     = label.style_label_left,
+                         textcolor = color.rgb(129, 212, 133),
+                         size      = size.small,
+                         tooltip   = grnTip
+                     )
 
 // ============================================================================
 // ALERT CONDITIONS
