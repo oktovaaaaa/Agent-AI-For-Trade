@@ -1,0 +1,1205 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © oktovaaaaa
+
+//@version=6
+// ============================================================================
+// ALL-IN-ONE MASTER OVERLAY SUITE BY OKTOVAAAAA (ARANTER)
+// Menggabungkan 5 Modul Utama dalam 1 Slot Indikator Chart Utama:
+// 1. Embilletados • EMA Cross Suite (EMA 8/20/50/200, Fast/Mid/Golden/Death Cross)
+// 2. DonAlt Toolkit [BigBeluga] (Dynamic S/R Levels, Imbalance Order Blocks & Auto TrendLines)
+// 3. Calm Before The Storm (Bollinger Bands Volatility Squeeze Gradient)
+// 4. Smart Money Concepts [LuxAlgo] (Internal & Swing BOS/CHoCH, Order Blocks, FVG, EQH/EQL, MTF Levels)
+// 5. FluidTrades SMC Lite (Supply & Demand Zones with POIs, SD-to-BOS conversion & ZigZag)
+// ============================================================================
+
+indicator(
+     title            = "EMA + DonAlt + CBTS + LuxAlgo + FluidTrades [By Oktovaaaaa]",
+     shorttitle       = "EMA+DA+CBTS+LUX+FT",
+     overlay          = true,
+     max_labels_count = 500,
+     max_boxes_count  = 500,
+     max_lines_count  = 500,
+     max_bars_back    = 1000
+ )
+
+// ============================================================================
+// MODULE 1: EMBILLETADOS • EMA CROSS SUITE (8/20/50/200)
+// ============================================================================
+EMA_GRP_E = "1. EMA Cross Suite: EMAs"
+EMA_GRP_S = "1. EMA Cross Suite: Signals"
+EMA_GRP_F = "1. EMA Cross Suite: Filters"
+EMA_GRP_V = "1. EMA Cross Suite: Visual"
+
+len8   = input.int(8,   "EMA 8 (Fast)",          group=EMA_GRP_E, minval=1)
+len20  = input.int(20,  "EMA 20 (Mid)",          group=EMA_GRP_E, minval=1)
+len50  = input.int(50,  "EMA 50 (Intermediate)", group=EMA_GRP_E, minval=1)
+len200 = input.int(200, "EMA 200 (Slow)",        group=EMA_GRP_E, minval=1)
+
+use_8_20   = input.bool(true, "Crosses 8/20 (Fast Cross)",           group=EMA_GRP_S)
+use_20_50  = input.bool(true, "Crosses 20/50 (Mid Cross)",           group=EMA_GRP_S)
+use_50_200 = input.bool(true, "Crosses 50/200 (Golden/Death Cross)", group=EMA_GRP_S)
+
+confirm_close = input.bool(true,  "Confirm on bar close",      group=EMA_GRP_F)
+useVolFilter  = input.bool(false, "Require volume >= SMA(20)", group=EMA_GRP_F)
+
+plotEMAs      = input.bool(true,  "Plot EMAs",            group=EMA_GRP_V)
+showEMALabels = input.bool(true,  "Markers & Labels",     group=EMA_GRP_V)
+paintEMABars  = input.bool(false, "Color bars on signal", group=EMA_GRP_V)
+
+ema8   = ta.ema(close, len8)
+ema20  = ta.ema(close, len20)
+ema50  = ta.ema(close, len50)
+ema200 = ta.ema(close, len200)
+
+volSma20  = ta.sma(volume, 20)
+ema_volOK = not useVolFilter or (volume >= volSma20)
+
+raw_bull_8_20   = ta.crossover(ema8, ema20)
+raw_bear_8_20   = ta.crossunder(ema8, ema20)
+raw_bull_20_50  = ta.crossover(ema20, ema50)
+raw_bear_20_50  = ta.crossunder(ema20, ema50)
+raw_bull_50_200 = ta.crossover(ema50, ema200)
+raw_bear_50_200 = ta.crossunder(ema50, ema200)
+
+ema_sig(bool cond) =>
+    cond and (confirm_close ? barstate.isconfirmed : true) and ema_volOK
+
+bull_8_20   = use_8_20   and ema_sig(raw_bull_8_20)
+bear_8_20   = use_8_20   and ema_sig(raw_bear_8_20)
+bull_20_50  = use_20_50  and ema_sig(raw_bull_20_50)
+bear_20_50  = use_20_50  and ema_sig(raw_bear_20_50)
+bull_50_200 = use_50_200 and ema_sig(raw_bull_50_200)
+bear_50_200 = use_50_200 and ema_sig(raw_bear_50_200)
+
+plot(series=plotEMAs ? ema8   : na, color=color.new(color.yellow,  0), linewidth=2, title="EMA 8")
+plot(series=plotEMAs ? ema20  : na, color=color.new(color.red,     0), linewidth=2, title="EMA 20")
+plot(series=plotEMAs ? ema50  : na, color=color.new(color.lime,    0), linewidth=2, title="EMA 50")
+plot(series=plotEMAs ? ema200 : na, color=color.new(color.fuchsia, 0), linewidth=2, title="EMA 200")
+
+circleUpColor   = color.new(color.teal,   0)
+circleDownColor = color.new(color.maroon, 0)
+
+plotshape(series=showEMALabels and bull_8_20,   title="Fast Cross ↑ (8/20)",
+     style=shape.circle, location=location.belowbar, size=size.tiny,
+     color=circleUpColor, text="FAST ↑", textcolor=color.white)
+
+plotshape(series=showEMALabels and bear_8_20,   title="Fast Cross ↓ (8/20)",
+     style=shape.circle, location=location.abovebar, size=size.tiny,
+     color=circleDownColor, text="FAST ↓", textcolor=color.white)
+
+plotshape(series=showEMALabels and bull_20_50,  title="Mid Cross ↑ (20/50)",
+     style=shape.circle, location=location.belowbar, size=size.tiny,
+     color=circleUpColor, text="MID ↑", textcolor=color.white)
+
+plotshape(series=showEMALabels and bear_20_50,  title="Mid Cross ↓ (20/50)",
+     style=shape.circle, location=location.abovebar, size=size.tiny,
+     color=circleDownColor, text="MID ↓", textcolor=color.white)
+
+plotshape(series=showEMALabels and bull_50_200, title="Golden Cross ↑ (50/200)",
+     style=shape.circle, location=location.belowbar, size=size.tiny,
+     color=circleUpColor, text="GOLDEN ↑", textcolor=color.white)
+
+plotshape(series=showEMALabels and bear_50_200, title="Death Cross ↓ (50/200)",
+     style=shape.circle, location=location.abovebar, size=size.tiny,
+     color=circleDownColor, text="DEATH ↓", textcolor=color.white)
+
+// ============================================================================
+// MODULE 2: DONALT TOOLKIT [BIGBELUGA]
+// ============================================================================
+DA_GRP_LVL = "2. DonAlt Toolkit: Levels"
+DA_GRP_OB  = "2. DonAlt Toolkit: OrderBlocks"
+DA_GRP_TRN = "2. DonAlt Toolkit: TrendLine"
+
+da_allow = last_bar_index - bar_index < 400
+
+// 2A. DYNAMIC LEVELS
+da_display_lvl = input.bool(true, 'Display Levels', group = DA_GRP_LVL, inline = 'da1')
+da_lvl_length  = input.int(20, 'Period', group = DA_GRP_LVL, inline = 'da1')
+da_lvl_style1  = input.string('Solid', 'Style', options = ['Solid', 'Dashed'], group = DA_GRP_LVL, inline = 'da1')
+da_filter      = 20.0
+
+da_lvl_up = input.color(color.rgb(35, 184, 80, 30), 'Up Level Color', group = DA_GRP_LVL, inline = 'da1')
+da_lvl_dn = input.color(color.rgb(255, 82, 82, 30), 'Down Level Color', group = DA_GRP_LVL, inline = 'da1')
+
+da_ph = ta.pivothigh(open, da_lvl_length, da_lvl_length)
+da_pl = ta.pivotlow(close, da_lvl_length, da_lvl_length)
+
+var array<line> da_lines = array.new<line>()
+var array<box>  da_boxes = array.new<box>()
+
+da_normalize(float src) =>
+    float lo = ta.lowest(src, 200)
+    float hi = ta.highest(src, 200)
+    (hi - lo) != 0 ? ((src - lo) / (hi - lo)) * 100.0 : 0.0
+
+da_volatility   = ta.sma(high - low, 200)
+da_n_volatility = da_normalize(high - low)
+
+da_high_ = close > open ? close : open
+da_low_  = close > open ? open : close
+
+if da_allow and da_display_lvl
+    da_style = switch da_lvl_style1
+        'Solid'  => line.style_solid
+        'Dashed' => line.style_dashed
+        => line.style_solid
+
+    if not na(da_ph)
+        x1 = bar_index[da_lvl_length]
+        x2 = bar_index[da_lvl_length]
+        y1 = da_high_[da_lvl_length] + da_volatility * 2.5
+        y2 = da_high_[da_lvl_length] - da_volatility * 2.5
+        y  = da_high_[da_lvl_length]
+
+        if da_n_volatility[da_lvl_length] > da_filter
+            da_lines.push(line.new(x1, y, x2, y, color = da_lvl_up, width = 1, style = da_style))
+            da_boxes.push(box.new(x1, y1, x2, y2, border_width = 0, bgcolor = color(na)))
+
+    if not na(da_pl)
+        x1 = bar_index[da_lvl_length]
+        x2 = bar_index[da_lvl_length]
+        y1 = da_low_[da_lvl_length] + da_volatility * 1.5
+        y2 = da_low_[da_lvl_length] - da_volatility * 1.5
+        y  = da_low_[da_lvl_length]
+
+        if da_n_volatility[da_lvl_length] > da_filter
+            da_lines.push(line.new(x1, y, x2, y, color = da_lvl_dn, width = 1, style = da_style))
+            da_boxes.push(box.new(x1, y1, x2, y2, border_width = 0, bgcolor = color(na)))
+
+if da_lines.size() > 0
+    for line_id in da_lines
+        if not na(line_id)
+            line_y = line_id.get_y1()
+            line_id.set_color(close > line_y ? da_lvl_up : da_lvl_dn)
+            if line_id.get_x1() != line_id.get_x2()
+                line_id.set_extend(extend.right)
+
+if da_boxes.size() > 0
+    for box_id in da_boxes
+        if not na(box_id)
+            top = box_id.get_top()
+            bottom = box_id.get_bottom()
+            if da_lines.size() > 0
+                for line_id in da_lines
+                    if not na(line_id)
+                        line_y = line_id.get_y2()
+                        if line_y > bottom and line_y < top
+                            line_id.set_x2(bar_index + 500)
+
+while da_lines.size() >= 15
+    line.delete(da_lines.shift())
+
+while da_boxes.size() >= 30
+    box.delete(da_boxes.shift())
+
+// 2B. DONALT ORDER BLOCKS
+da_box_amount = 20
+da_display_ob = input.bool(false, 'Display DonAlt OrderBlocks', inline = 'da2', group = DA_GRP_OB)
+da_col_bull   = input.color(color.rgb(20, 190, 147, 70), 'Bullish OB', inline = 'da2', group = DA_GRP_OB)
+da_col_bear   = input.color(color.rgb(194, 25, 25, 70), 'Bearish OB', inline = 'da2', group = DA_GRP_OB)
+
+da_atr = ta.atr(200) * 0.5
+
+da_bear_candle  = close < open
+da_bear_candles = da_bear_candle or da_bear_candle[1] or da_bear_candle[2] or da_bear_candle[3] or da_bear_candle[4]
+da_bull_candle  = close > open
+da_bull_candles = da_bull_candle or da_bull_candle[1] or da_bull_candle[2] or da_bull_candle[3] or da_bull_candle[4]
+
+da_isBull_gap = high[2] < low and high[2] < high[1] and low[2] < low and low - high[2] > da_atr * 0.5 and da_bear_candles
+da_isBear_gap = low[2] > high and low[2] > low[1] and high[2] > high and low[2] - high > da_atr * 0.5 and da_bull_candles
+
+da_draw_ob(bool gap, bool candle_type) =>
+    var boxes1 = array.new<box>(da_box_amount, box(na))
+    var candle_ = bool(na)
+    src_l = close
+    src_h = open
+
+    if candle_type
+        candle_ := close < open
+        src_l := close
+        src_h := open
+    else
+        candle_ := close > open
+        src_l := open
+        src_h := close
+
+    if gap
+        low_1  = candle_[1] ? src_l[1] : candle_[2] ? src_l[2] : candle_[3] ? src_l[3] : candle_[4] ? src_l[4] : src_l[2]
+        high_1 = candle_[1] ? src_h[1] : candle_[2] ? src_h[2] : candle_[3] ? src_h[3] : candle_[4] ? src_h[4] : src_h[2]
+        index  = candle_[1] ? 1 : candle_[2] ? 2 : candle_[3] ? 3 : candle_[4] ? 4 : 2
+        box1   = box.new(bar_index - index, high_1, last_bar_index, low_1, chart.fg_color, 1, bgcolor = candle_type ? da_col_bull : da_col_bear, text_size = size.small, text_color = chart.fg_color, text_halign = text.align_right)
+        boxes1.push(box1)
+
+    if boxes1.size() > 0
+        for box_id in boxes1
+            if not na(box_id)
+                box.set_right(box_id, bar_index + 25)
+
+                if candle_type ? high < box.get_bottom(box_id) : low > box.get_top(box_id)
+                    box.delete(box_id)
+                    boxes1.set(boxes1.indexof(box_id), box(na))
+
+                for box_id1 in boxes1
+                    if not na(box_id1) and not na(box_id)
+                        top1    = box_id1.get_top()
+                        top     = box_id.get_top()
+                        bottom  = box_id.get_bottom()
+
+                        if top1 < top and top1 > bottom
+                            box.delete(box_id)
+                            boxes1.set(boxes1.indexof(box_id), box(na))
+
+                        if top - bottom < da_atr * 0.5
+                            box.delete(box_id)
+                            boxes1.set(boxes1.indexof(box_id), box(na))
+
+    if boxes1.size() >= da_box_amount
+        box.delete(boxes1.shift())
+
+if da_display_ob and da_allow
+    da_draw_ob(da_isBull_gap, true)
+    da_draw_ob(da_isBear_gap, false)
+
+// 2C. DONALT AUTO TRENDLINES
+da_display_tren = input.bool(true, 'Display TrendLines', group = DA_GRP_TRN, inline = 'da3')
+da_trend_period = input.int(10, 'Period', group = DA_GRP_TRN, inline = 'da3')
+da_trend_style2 = input.string('Solid', 'Style', options = ['Solid', 'Dashed'], group = DA_GRP_TRN, inline = 'da3')
+da_trend_extend = input.int(10, 'Extend', group = DA_GRP_TRN, inline = 'da3')
+
+da_linecol1 = input.color(#1bd663, 'Bullish Line Color', group = DA_GRP_TRN, inline = 'da4')
+da_linecol2 = input.color(#d61b7f, 'Bearish Line Color', group = DA_GRP_TRN, inline = 'da4')
+
+var array<line> da_trend_lines = array.new<line>()
+
+da_trend_ph = ta.pivothigh(source = high, leftbars = da_trend_period, rightbars = da_trend_period)
+da_trend_pl = ta.pivotlow(source = low, leftbars = da_trend_period, rightbars = da_trend_period)
+
+da_draw_trendLine(float pivotVal, bool line_slope) =>
+    var int   Start  = 0
+    var int   end    = 0
+    var int   TIME   = 1
+    var float YEnd   = 0.0
+    var float YStart = 0.0
+    var float Slope  = 0.0
+    var float srcVal = 0.0
+
+    style = switch da_trend_style2
+        'Solid'  => line.style_solid
+        'Dashed' => line.style_dashed
+        => line.style_solid
+
+    if not na(pivotVal)
+        BarTIME = time - time[1]
+        srcVal  := pivotVal
+        TIME    := time[da_trend_period]
+        YStart  := srcVal[1]
+        Start   := TIME[1]
+        if (TIME - Start) != 0
+            Slope    := (srcVal - YStart) / (TIME - Start)
+            extSpan  = BarTIME * da_trend_extend * 2
+            end      := TIME + extSpan
+            YEnd     := srcVal + extSpan * Slope
+            LineCond = Slope * time < 0 ? (line_slope ? color(na) : da_linecol1) : (line_slope ? da_linecol2 : color(na))
+            if not na(LineCond)
+                da_trend_lines.push(line.new(x1 = Start, y1 = YStart, x2 = end, y2 = YEnd, xloc = xloc.bar_time, color = LineCond, width = 1, style = style))
+
+if da_display_tren and da_allow
+    da_draw_trendLine(da_trend_ph, false)
+    da_draw_trendLine(da_trend_pl, true)
+
+while da_trend_lines.size() > 2
+    line.delete(da_trend_lines.shift())
+
+
+// ============================================================================
+// MODULE 3: CALM BEFORE THE STORM (BOLLINGER BANDS VOLATILITY SQUEEZE)
+// ============================================================================
+BB_GROUP             = "3. Calm Before The Storm (Vol Squeeze)"
+show_bb_squeeze      = input.bool(true, title="Show Volatility Squeeze Highlight", group=BB_GROUP)
+bb_length            = input.int(20, title="BB Length", minval=1, group=BB_GROUP)
+bb_mult              = input.float(2.0, title="BB Multiplier", minval=0.1, step=0.1, group=BB_GROUP)
+auto_percentile      = input.bool(true, title="Auto Calculate Percentile", tooltip="Automatically calculate percentile from recent bars", group=BB_GROUP)
+lookback_period      = input.int(200, title="Lookback Period", minval=20, tooltip="Number of bars to analyze for percentile calculation", group=BB_GROUP)
+highlight_percentile = input.float(40.0, title="Highlight Percentile %", minval=1.0, maxval=99.0, step=1.0, tooltip="Highlight lowest X% of volatility periods", group=BB_GROUP)
+manual_threshold     = input.float(2.0, title="Manual Threshold", minval=0.0, step=0.1, tooltip="Used only when Auto Calculate is disabled", group=BB_GROUP)
+max_opacity          = input.int(30, title="Max Opacity %", minval=0, maxval=100, tooltip="Maximum opacity for highlighted periods", group=BB_GROUP)
+min_opacity          = input.int(0, title="Min Opacity %", minval=0, maxval=100, tooltip="Minimum opacity for highlighted periods", group=BB_GROUP)
+gradient_color       = input.color(color.new(color.blue, 0), title="Highlight Color", group=BB_GROUP)
+
+basis         = ta.sma(close, bb_length)
+dev           = bb_mult * ta.stdev(close, bb_length)
+upper_bb      = basis + dev
+lower_bb      = basis - dev
+band_distance = upper_bb - lower_bb
+
+percentile_threshold = 0.0
+
+if show_bb_squeeze and auto_percentile and bar_index >= lookback_period
+    distances = array.new<float>()
+    for i = 0 to lookback_period - 1
+        array.push(distances, band_distance[i])
+    array.sort(distances, order.ascending)
+    percentile_index = math.floor((highlight_percentile / 100.0) * lookback_period)
+    percentile_threshold := array.get(distances, percentile_index)
+else
+    percentile_threshold := manual_threshold
+
+bg_color = color.new(color.white, 100)
+
+if show_bb_squeeze and band_distance <= percentile_threshold
+    if percentile_threshold > 0
+        normalized_distance = band_distance / percentile_threshold
+        opacity_percent = max_opacity - (normalized_distance * (max_opacity - min_opacity))
+        bg_color := color.new(gradient_color, 100 - opacity_percent)
+
+bgcolor(bg_color, title="Squeeze Percentile Highlight")
+
+
+// ============================================================================
+// MODULE 4: SMART MONEY CONCEPTS [LUXALGO]
+// ============================================================================
+SMART_GROUP                     = '4. Smart Money Concepts [LuxAlgo]'
+INTERNAL_GROUP                  = '4. SMC: Real Time Internal Structure'
+SWING_GROUP                     = '4. SMC: Real Time Swing Structure'
+BLOCKS_GROUP                    = '4. SMC: Order Blocks'
+EQUAL_GROUP                     = '4. SMC: EQH/EQL'
+GAPS_GROUP                      = '4. SMC: Fair Value Gaps'
+LEVELS_GROUP                    = '4. SMC: Highs & Lows MTF'
+ZONES_GROUP                     = '4. SMC: Premium & Discount Zones'
+
+BULLISH_LEG                     = 1
+BEARISH_LEG                     = 0
+BULLISH                         = +1
+BEARISH                         = -1
+
+GREEN                           = #089981
+RED                             = #F23645
+BLUE                            = #2157f3
+GRAY                            = #878b94
+MONO_BULLISH                    = #b2b5be
+MONO_BEARISH                    = #5d606b
+
+HISTORICAL                      = 'Historical'
+PRESENT                         = 'Present'
+COLORED                         = 'Colored'
+MONOCHROME                      = 'Monochrome'
+ALL                             = 'All'
+BOS                             = 'BOS'
+CHOCH                           = 'CHoCH'
+TINY                            = size.tiny
+SMALL                           = size.small
+NORMAL                          = size.normal
+ATR                             = 'Atr'
+RANGE                           = 'Cumulative Mean Range'
+CLOSE                           = 'Close'
+HIGHLOW                         = 'High/Low'
+SOLID                           = '⎯⎯⎯'
+DASHED                          = '----'
+DOTTED                          = '····'
+
+modeInput                       = input.string( HISTORICAL, 'Mode',                     group = SMART_GROUP, options = [HISTORICAL, PRESENT])
+styleInput                      = input.string( COLORED,    'Style',                    group = SMART_GROUP, options = [COLORED, MONOCHROME])
+showTrendInput                  = input(        false,      'Color Candles',            group = SMART_GROUP)
+
+showInternalsInput              = input(        true,       'Show Internal Structure',  group = INTERNAL_GROUP)
+showInternalBullInput           = input.string( ALL,        'Bullish Structure',        group = INTERNAL_GROUP, inline = 'ibull', options = [ALL,BOS,CHOCH])
+internalBullColorInput          = input(        GREEN,      '',                         group = INTERNAL_GROUP, inline = 'ibull')
+showInternalBearInput           = input.string( ALL,        'Bearish Structure' ,       group = INTERNAL_GROUP, inline = 'ibear', options = [ALL,BOS,CHOCH])
+internalBearColorInput          = input(        RED,        '',                         group = INTERNAL_GROUP, inline = 'ibear')
+internalFilterConfluenceInput   = input(        false,      'Confluence Filter',        group = INTERNAL_GROUP)
+internalStructureSize           = input.string( TINY,       'Internal Label Size',      group = INTERNAL_GROUP, options = [TINY,SMALL,NORMAL])
+
+showStructureInput              = input(        true,       'Show Swing Structure',     group = SWING_GROUP)
+showSwingBullInput              = input.string( ALL,        'Bullish Structure',        group = SWING_GROUP,    inline = 'bull',    options = [ALL,BOS,CHOCH])
+swingBullColorInput             = input(        GREEN,      '',                         group = SWING_GROUP,    inline = 'bull')
+showSwingBearInput              = input.string( ALL,        'Bearish Structure',        group = SWING_GROUP,    inline = 'bear',    options = [ALL,BOS,CHOCH])
+swingBearColorInput             = input(        RED,        '',                         group = SWING_GROUP,    inline = 'bear')
+swingStructureSize              = input.string( SMALL,      'Swing Label Size',         group = SWING_GROUP,    options = [TINY,SMALL,NORMAL])
+showSwingsInput                 = input(        false,      'Show Swings Points',       group = SWING_GROUP,    inline = 'swings')
+swingsLengthInput               = input.int(    50,         '',                         group = SWING_GROUP,    minval = 10, inline = 'swings')
+showHighLowSwingsInput          = input(        true,       'Show Strong/Weak High/Low',group = SWING_GROUP)
+
+showInternalOrderBlocksInput    = input(        true,       'Internal Order Blocks' ,   group = BLOCKS_GROUP,   inline = 'iob')
+internalOrderBlocksSizeInput    = input.int(    5,          '',                         group = BLOCKS_GROUP,   minval = 1, maxval = 20, inline = 'iob')
+showSwingOrderBlocksInput       = input(        false,      'Swing Order Blocks',       group = BLOCKS_GROUP,   inline = 'ob')
+swingOrderBlocksSizeInput       = input.int(    5,          '',                         group = BLOCKS_GROUP,   minval = 1, maxval = 20, inline = 'ob') 
+orderBlockFilterInput           = input.string( 'Atr',      'Order Block Filter',       group = BLOCKS_GROUP,   options = [ATR, RANGE])
+orderBlockMitigationInput       = input.string( HIGHLOW,    'Order Block Mitigation',   group = BLOCKS_GROUP,   options = [CLOSE,HIGHLOW])
+internalBullishOrderBlockColor  = input.color(color.new(#3179f5, 80), 'Internal Bullish OB',    group = BLOCKS_GROUP)
+internalBearishOrderBlockColor  = input.color(color.new(#f77c80, 80), 'Internal Bearish OB',    group = BLOCKS_GROUP)
+swingBullishOrderBlockColor     = input.color(color.new(#1848cc, 80), 'Bullish OB',             group = BLOCKS_GROUP)
+swingBearishOrderBlockColor     = input.color(color.new(#b22833, 80), 'Bearish OB',             group = BLOCKS_GROUP)
+
+showEqualHighsLowsInput         = input(        true,       'Equal High/Low',           group = EQUAL_GROUP)
+equalHighsLowsLengthInput       = input.int(    3,          'Bars Confirmation',        group = EQUAL_GROUP,    minval = 1)
+equalHighsLowsThresholdInput    = input.float(  0.1,        'Threshold',                group = EQUAL_GROUP,    minval = 0, maxval = 0.5, step = 0.1)
+equalHighsLowsSizeInput         = input.string( TINY,       'Label Size',               group = EQUAL_GROUP,    options = [TINY,SMALL,NORMAL])
+
+showFairValueGapsInput          = input(        false,      'Fair Value Gaps',          group = GAPS_GROUP)
+fairValueGapsThresholdInput     = input(        true,       'Auto Threshold',           group = GAPS_GROUP)
+fairValueGapsTimeframeInput     = input.timeframe('',       'Timeframe',                group = GAPS_GROUP)
+fairValueGapsBullColorInput     = input.color(color.new(#00ff68, 70), 'Bullish FVG' , group = GAPS_GROUP)
+fairValueGapsBearColorInput     = input.color(color.new(#ff0008, 70), 'Bearish FVG' , group = GAPS_GROUP)
+fairValueGapsExtendInput        = input.int(    1,          'Extend FVG',               group = GAPS_GROUP,     minval = 0)
+
+showDailyLevelsInput            = input(        false,      'Daily',    group = LEVELS_GROUP,   inline = 'daily')
+dailyLevelsStyleInput           = input.string( SOLID,      '',         group = LEVELS_GROUP,   inline = 'daily',   options = [SOLID,DASHED,DOTTED])
+dailyLevelsColorInput           = input(        BLUE,       '',         group = LEVELS_GROUP,   inline = 'daily')
+showWeeklyLevelsInput           = input(        false,      'Weekly',   group = LEVELS_GROUP,   inline = 'weekly')
+weeklyLevelsStyleInput          = input.string( SOLID,      '',         group = LEVELS_GROUP,   inline = 'weekly',  options = [SOLID,DASHED,DOTTED])
+weeklyLevelsColorInput          = input(        BLUE,       '',         group = LEVELS_GROUP,   inline = 'weekly')
+showMonthlyLevelsInput          = input(        false,      'Monthly',  group = LEVELS_GROUP,   inline = 'monthly')
+monthlyLevelsStyleInput         = input.string( SOLID,      '',         group = LEVELS_GROUP,   inline = 'monthly', options = [SOLID,DASHED,DOTTED])
+monthlyLevelsColorInput         = input(        BLUE,       '',         group = LEVELS_GROUP,   inline = 'monthly')
+
+showPremiumDiscountZonesInput   = input(        false,      'Premium/Discount Zones',   group = ZONES_GROUP)
+premiumZoneColorInput           = input.color(  RED,        'Premium Zone',             group = ZONES_GROUP)
+equilibriumZoneColorInput       = input.color(  GRAY,       'Equilibrium Zone',         group = ZONES_GROUP)
+discountZoneColorInput          = input.color(  GREEN,      'Discount Zone',            group = ZONES_GROUP)
+
+type alerts
+    bool internalBullishBOS         = false
+    bool internalBearishBOS         = false
+    bool internalBullishCHoCH       = false
+    bool internalBearishCHoCH       = false
+    bool swingBullishBOS            = false
+    bool swingBearishBOS            = false
+    bool swingBullishCHoCH          = false
+    bool swingBearishCHoCH          = false
+    bool internalBullishOrderBlock  = false
+    bool internalBearishOrderBlock  = false
+    bool swingBullishOrderBlock     = false
+    bool swingBearishOrderBlock     = false
+    bool equalHighs                 = false
+    bool equalLows                  = false
+    bool bullishFairValueGap        = false
+    bool bearishFairValueGap        = false
+
+type trailingExtremes
+    float top
+    float bottom
+    int barTime
+    int barIndex
+    int lastTopTime
+    int lastBottomTime
+
+type fairValueGap
+    float top
+    float bottom
+    int bias
+    box topBox
+    box bottomBox
+
+type trend
+    int bias    
+
+type equalDisplay
+    line l_ine      = na
+    label l_abel    = na
+
+type pivot
+    float currentLevel
+    float lastLevel
+    bool crossed
+    int barTime     = time
+    int barIndex    = bar_index
+
+type orderBlock
+    float barHigh
+    float barLow
+    int barTime    
+    int bias
+
+var pivot swingHigh                 = pivot.new(na,na,false)
+var pivot swingLow                  = pivot.new(na,na,false)
+var pivot internalHigh              = pivot.new(na,na,false)
+var pivot internalLow               = pivot.new(na,na,false)
+var pivot equalHigh                 = pivot.new(na,na,false)
+var pivot equalLow                  = pivot.new(na,na,false)
+var trend swingTrend                = trend.new(0)
+var trend internalTrend             = trend.new(0)
+var equalDisplay equalHighDisplay   = equalDisplay.new()
+var equalDisplay equalLowDisplay    = equalDisplay.new()
+var array<fairValueGap> fairValueGaps = array.new<fairValueGap>()
+var array<float> parsedHighs        = array.new<float>()
+var array<float> parsedLows         = array.new<float>()
+var array<float> highs              = array.new<float>()
+var array<float> lows               = array.new<float>()
+var array<int> times                = array.new<int>()
+var trailingExtremes trailing       = trailingExtremes.new()
+var array<orderBlock> swingOrderBlocks      = array.new<orderBlock>()
+var array<orderBlock> internalOrderBlocks   = array.new<orderBlock>()
+var array<box> swingOrderBlocksBoxes        = array.new<box>()
+var array<box> internalOrderBlocksBoxes     = array.new<box>()
+
+var swingBullishColor               = styleInput == MONOCHROME ? MONO_BULLISH : swingBullColorInput
+var swingBearishColor               = styleInput == MONOCHROME ? MONO_BEARISH : swingBearColorInput
+var fairValueGapBullishColor        = styleInput == MONOCHROME ? color.new(MONO_BULLISH,70) : fairValueGapsBullColorInput
+var fairValueGapBearishColor        = styleInput == MONOCHROME ? color.new(MONO_BEARISH,70) : fairValueGapsBearColorInput
+var premiumZoneColor                = styleInput == MONOCHROME ? MONO_BEARISH : premiumZoneColorInput
+var discountZoneColor               = styleInput == MONOCHROME ? MONO_BULLISH : discountZoneColorInput 
+
+alerts currentAlerts                = alerts.new()
+var initialTime                     = time
+
+if barstate.isfirst
+    if showSwingOrderBlocksInput
+        for index = 1 to swingOrderBlocksSizeInput
+            swingOrderBlocksBoxes.push(box.new(na,na,na,na,xloc = xloc.bar_time,extend = extend.right))
+    if showInternalOrderBlocksInput
+        for index = 1 to internalOrderBlocksSizeInput
+            internalOrderBlocksBoxes.push(box.new(na,na,na,na,xloc = xloc.bar_time,extend = extend.right))
+
+bearishOrderBlockMitigationSource   = orderBlockMitigationInput == CLOSE ? close : high
+bullishOrderBlockMitigationSource   = orderBlockMitigationInput == CLOSE ? close : low
+atrMeasure                          = ta.atr(200)
+volatilityMeasure                   = orderBlockFilterInput == ATR ? atrMeasure : ta.cum(ta.tr)/bar_index
+highVolatilityBar                   = (high - low) >= (2 * volatilityMeasure)
+parsedHigh                          = highVolatilityBar ? low : high
+parsedLow                           = highVolatilityBar ? high : low
+
+parsedHighs.push(parsedHigh)
+parsedLows.push(parsedLow)
+highs.push(high)
+lows.push(low)
+times.push(time)
+
+leg(int size) =>
+    var leg     = 0    
+    newLegHigh  = high[size] > ta.highest( size)
+    newLegLow   = low[size]  < ta.lowest(  size)
+    if newLegHigh
+        leg := BEARISH_LEG
+    else if newLegLow
+        leg := BULLISH_LEG
+    leg
+
+startOfNewLeg(int leg)      => ta.change(leg) != 0
+startOfBearishLeg(int leg)  => ta.change(leg) == -1
+startOfBullishLeg(int leg)  => ta.change(leg) == +1
+
+drawLabel(int labelTime, float labelPrice, string tag, color labelColor, string labelStyle) =>    
+    var label l_abel = na
+    if modeInput == PRESENT
+        l_abel.delete()
+    l_abel := label.new(chart.point.new(labelTime,na,labelPrice),tag,xloc.bar_time,color=color(na),textcolor=labelColor,style = labelStyle,size = size.small)
+
+drawEqualHighLow(pivot p_ivot, float level, int size, bool equalHigh) =>
+    equalDisplay e_qualDisplay = equalHigh ? equalHighDisplay : equalLowDisplay
+    string tag          = 'EQL'
+    color equalColor    = swingBullishColor
+    string labelStyle   = label.style_label_up
+
+    if equalHigh
+        tag         := 'EQH'
+        equalColor  := swingBearishColor
+        labelStyle  := label.style_label_down
+
+    if modeInput == PRESENT
+        line.delete(    e_qualDisplay.l_ine)
+        label.delete(   e_qualDisplay.l_abel)
+        
+    e_qualDisplay.l_ine     := line.new(chart.point.new(p_ivot.barTime,na,p_ivot.currentLevel), chart.point.new(time[size],na,level), xloc = xloc.bar_time, color = equalColor, style = line.style_dotted)
+    labelPosition           = math.round(0.5*(p_ivot.barIndex + bar_index - size))
+    e_qualDisplay.l_abel    := label.new(chart.point.new(na,labelPosition,level), tag, xloc.bar_index, color = color(na), textcolor = equalColor, style = labelStyle, size = equalHighsLowsSizeInput)
+
+getCurrentStructure(int size,bool equalHighLow = false, bool internal = false) =>        
+    currentLeg              = leg(size)
+    newPivot                = startOfNewLeg(currentLeg)
+    pivotLow                = startOfBullishLeg(currentLeg)
+    pivotHigh               = startOfBearishLeg(currentLeg)
+
+    if newPivot
+        if pivotLow
+            pivot p_ivot    = equalHighLow ? equalLow : internal ? internalLow : swingLow    
+
+            if equalHighLow and showEqualHighsLowsInput and math.abs(p_ivot.currentLevel - low[size]) < equalHighsLowsThresholdInput * atrMeasure                
+                drawEqualHighLow(p_ivot, low[size], size, false)
+                currentAlerts.equalLows := true
+
+            p_ivot.lastLevel    := p_ivot.currentLevel
+            p_ivot.currentLevel := low[size]
+            p_ivot.crossed      := false
+            p_ivot.barTime      := time[size]
+            p_ivot.barIndex     := bar_index[size]
+
+            if not equalHighLow and not internal
+                trailing.bottom         := p_ivot.currentLevel
+                trailing.barTime        := p_ivot.barTime
+                trailing.barIndex       := p_ivot.barIndex
+                trailing.lastBottomTime := p_ivot.barTime
+
+            if showSwingsInput and not internal and not equalHighLow
+                drawLabel(time[size], p_ivot.currentLevel, p_ivot.currentLevel < p_ivot.lastLevel ? 'LL' : 'HL', swingBullishColor, label.style_label_up)            
+        else
+            pivot p_ivot = equalHighLow ? equalHigh : internal ? internalHigh : swingHigh
+
+            if equalHighLow and showEqualHighsLowsInput and math.abs(p_ivot.currentLevel - high[size]) < equalHighsLowsThresholdInput * atrMeasure
+                drawEqualHighLow(p_ivot,high[size],size,true)
+                currentAlerts.equalHighs := true               
+
+            p_ivot.lastLevel    := p_ivot.currentLevel
+            p_ivot.currentLevel := high[size]
+            p_ivot.crossed      := false
+            p_ivot.barTime      := time[size]
+            p_ivot.barIndex     := bar_index[size]
+
+            if not equalHighLow and not internal
+                trailing.top            := p_ivot.currentLevel
+                trailing.barTime        := p_ivot.barTime
+                trailing.barIndex       := p_ivot.barIndex
+                trailing.lastTopTime    := p_ivot.barTime
+
+            if showSwingsInput and not internal and not equalHighLow
+                drawLabel(time[size], p_ivot.currentLevel, p_ivot.currentLevel > p_ivot.lastLevel ? 'HH' : 'LH', swingBearishColor, label.style_label_down)
+
+drawStructure(pivot p_ivot, string tag, color structureColor, string lineStyle, string labelStyle, string labelSize) =>    
+    var line l_ine      = line.new(na,na,na,na,xloc = xloc.bar_time)
+    var label l_abel    = label.new(na,na)
+
+    if modeInput == PRESENT
+        l_ine.delete()
+        l_abel.delete()
+
+    l_ine   := line.new(chart.point.new(p_ivot.barTime,na,p_ivot.currentLevel), chart.point.new(time,na,p_ivot.currentLevel), xloc.bar_time, color=structureColor, style=lineStyle)
+    l_abel  := label.new(chart.point.new(na,math.round(0.5*(p_ivot.barIndex+bar_index)),p_ivot.currentLevel), tag, xloc.bar_index, color=color(na), textcolor=structureColor, style=labelStyle, size = labelSize)
+
+deleteOrderBlocks(bool internal = false) =>
+    array<orderBlock> orderBlocks = internal ? internalOrderBlocks : swingOrderBlocks
+
+    if orderBlocks.size() > 0
+        for i = orderBlocks.size() - 1 to 0
+            eachOrderBlock = orderBlocks.get(i)
+            bool crossedOderBlock = false
+            
+            if bearishOrderBlockMitigationSource > eachOrderBlock.barHigh and eachOrderBlock.bias == BEARISH
+                crossedOderBlock := true
+                if internal
+                    currentAlerts.internalBearishOrderBlock := true
+                else
+                    currentAlerts.swingBearishOrderBlock    := true
+            else if bullishOrderBlockMitigationSource < eachOrderBlock.barLow and eachOrderBlock.bias == BULLISH
+                crossedOderBlock := true
+                if internal
+                    currentAlerts.internalBullishOrderBlock := true
+                else
+                    currentAlerts.swingBullishOrderBlock    := true
+            if crossedOderBlock                    
+                orderBlocks.remove(i)            
+
+storeOrdeBlock(pivot p_ivot,bool internal = false,int bias = 1) =>
+    if (not internal and showSwingOrderBlocksInput) or (internal and showInternalOrderBlocksInput)
+        array<float> a_rray = na
+        int parsedIndex = na
+
+        if bias == BEARISH
+            a_rray      := parsedHighs.slice(p_ivot.barIndex,bar_index)
+            parsedIndex := p_ivot.barIndex + a_rray.indexof(a_rray.max())  
+        else
+            a_rray      := parsedLows.slice(p_ivot.barIndex,bar_index)
+            parsedIndex := p_ivot.barIndex + a_rray.indexof(a_rray.min())                        
+
+        orderBlock o_rderBlock          = orderBlock.new(parsedHighs.get(parsedIndex), parsedLows.get(parsedIndex), times.get(parsedIndex),bias)
+        array<orderBlock> orderBlocks   = internal ? internalOrderBlocks : swingOrderBlocks
+        
+        if orderBlocks.size() >= 100
+            orderBlocks.pop()
+        orderBlocks.unshift(o_rderBlock)
+
+drawOrderBlocks(bool internal = false) =>        
+    array<orderBlock> orderBlocks = internal ? internalOrderBlocks : swingOrderBlocks
+    orderBlocksSize = orderBlocks.size()
+
+    if orderBlocksSize > 0        
+        maxOrderBlocks                      = internal ? internalOrderBlocksSizeInput : swingOrderBlocksSizeInput
+        array<orderBlock> parsedOrdeBlocks  = orderBlocks.slice(0, math.min(maxOrderBlocks,orderBlocksSize))
+        array<box> b_oxes                   = internal ? internalOrderBlocksBoxes : swingOrderBlocksBoxes        
+
+        for index = 0 to parsedOrdeBlocks.size() - 1
+            eachOrderBlock = parsedOrdeBlocks.get(index)
+            orderBlockColor = styleInput == MONOCHROME ? (eachOrderBlock.bias == BEARISH ? color.new(MONO_BEARISH,80) : color.new(MONO_BULLISH,80)) : internal ? (eachOrderBlock.bias == BEARISH ? internalBearishOrderBlockColor : internalBullishOrderBlockColor) : (eachOrderBlock.bias == BEARISH ? swingBearishOrderBlockColor : swingBullishOrderBlockColor)
+
+            box b_ox        = b_oxes.get(index)
+            b_ox.set_top_left_point(    chart.point.new(eachOrderBlock.barTime,na,eachOrderBlock.barHigh))
+            b_ox.set_bottom_right_point(chart.point.new(last_bar_time,na,eachOrderBlock.barLow))        
+            b_ox.set_border_color(      internal ? na : orderBlockColor)
+            b_ox.set_bgcolor(           orderBlockColor)
+
+displayStructure(bool internal = false) =>
+    var bullishBar = true
+    var bearishBar = true
+
+    if internalFilterConfluenceInput
+        bullishBar := high - math.max(close, open) > math.min(close, open - low)
+        bearishBar := high - math.max(close, open) < math.min(close, open - low)
+    
+    pivot p_ivot    = internal ? internalHigh : swingHigh
+    trend t_rend    = internal ? internalTrend : swingTrend
+
+    lineStyle       = internal ? line.style_dashed : line.style_solid
+    labelSize       = internal ? internalStructureSize : swingStructureSize
+
+    bool crossUp    = ta.crossover(close, p_ivot.currentLevel)
+    extraCondition  = internal ? internalHigh.currentLevel != swingHigh.currentLevel and bullishBar : true
+    bullishColor    = styleInput == MONOCHROME ? MONO_BULLISH : internal ? internalBullColorInput : swingBullColorInput
+
+    if crossUp and not p_ivot.crossed and extraCondition
+        string tag = t_rend.bias == BEARISH ? CHOCH : BOS
+
+        if internal
+            currentAlerts.internalBullishCHoCH  := tag == CHOCH
+            currentAlerts.internalBullishBOS    := tag == BOS
+        else
+            currentAlerts.swingBullishCHoCH     := tag == CHOCH
+            currentAlerts.swingBullishBOS       := tag == BOS
+
+        p_ivot.crossed  := true
+        t_rend.bias     := BULLISH
+
+        displayCondition = internal ? showInternalsInput and (showInternalBullInput == ALL or (showInternalBullInput == BOS and tag != CHOCH) or (showInternalBullInput == CHOCH and tag == CHOCH)) : showStructureInput and (showSwingBullInput == ALL or (showSwingBullInput == BOS and tag != CHOCH) or (showSwingBullInput == CHOCH and tag == CHOCH))
+
+        if displayCondition                        
+            drawStructure(p_ivot,tag,bullishColor,lineStyle,label.style_label_down,labelSize)
+
+        if (internal and showInternalOrderBlocksInput) or (not internal and showSwingOrderBlocksInput)
+            storeOrdeBlock(p_ivot,internal,BULLISH)
+
+    p_ivot          := internal ? internalLow : swingLow    
+    bool crossDn    = ta.crossunder(close, p_ivot.currentLevel)
+    extraCondition  := internal ? internalLow.currentLevel != swingLow.currentLevel and bearishBar : true
+    bearishColor    = styleInput == MONOCHROME ? MONO_BEARISH : internal ? internalBearColorInput : swingBearColorInput
+
+    if crossDn and not p_ivot.crossed and extraCondition
+        string tag = t_rend.bias == BULLISH ? CHOCH : BOS
+
+        if internal
+            currentAlerts.internalBearishCHoCH  := tag == CHOCH
+            currentAlerts.internalBearishBOS    := tag == BOS
+        else
+            currentAlerts.swingBearishCHoCH     := tag == CHOCH
+            currentAlerts.swingBearishBOS       := tag == BOS
+
+        p_ivot.crossed := true
+        t_rend.bias := BEARISH
+
+        displayCondition = internal ? showInternalsInput and (showInternalBearInput == ALL or (showInternalBearInput == BOS and tag != CHOCH) or (showInternalBearInput == CHOCH and tag == CHOCH)) : showStructureInput and (showSwingBearInput == ALL or (showSwingBearInput == BOS and tag != CHOCH) or (showSwingBearInput == CHOCH and tag == CHOCH))
+        
+        if displayCondition                        
+            drawStructure(p_ivot,tag,bearishColor,lineStyle,label.style_label_up,labelSize)
+
+        if (internal and showInternalOrderBlocksInput) or (not internal and showSwingOrderBlocksInput)
+            storeOrdeBlock(p_ivot,internal,BEARISH)
+
+fairValueGapBox(leftTime,rightTime,topPrice,bottomPrice,boxColor) => 
+    box.new(chart.point.new(leftTime,na,topPrice),chart.point.new(rightTime + fairValueGapsExtendInput * (time-time[1]),na,bottomPrice), xloc=xloc.bar_time, border_color = boxColor, bgcolor = boxColor)
+
+deleteFairValueGaps() =>
+    if fairValueGaps.size() > 0
+        for i = fairValueGaps.size() - 1 to 0
+            eachFairValueGap = fairValueGaps.get(i)
+            if (low < eachFairValueGap.bottom and eachFairValueGap.bias == BULLISH) or (high > eachFairValueGap.top and eachFairValueGap.bias == BEARISH)
+                eachFairValueGap.topBox.delete()
+                eachFairValueGap.bottomBox.delete()
+                fairValueGaps.remove(i)
+    
+drawFairValueGaps() => 
+    [lastClose, lastOpen, lastTime, currentHigh, currentLow, currentTime, last2High, last2Low] = request.security(syminfo.tickerid, fairValueGapsTimeframeInput, [close[1], open[1], time[1], high[0], low[0], time[0], high[2], low[2]],lookahead = barmerge.lookahead_on)
+
+    barDeltaPercent     = (lastClose - lastOpen) / (lastOpen * 100)
+    newTimeframe        = timeframe.change(fairValueGapsTimeframeInput)
+    threshold           = fairValueGapsThresholdInput ? ta.cum(math.abs(newTimeframe ? barDeltaPercent : 0)) / bar_index * 2 : 0
+
+    bullishFairValueGap = currentLow > last2High and lastClose > last2High and barDeltaPercent > threshold and newTimeframe
+    bearishFairValueGap = currentHigh < last2Low and lastClose < last2Low and -barDeltaPercent > threshold and newTimeframe
+
+    if bullishFairValueGap
+        currentAlerts.bullishFairValueGap := true
+        fairValueGaps.unshift(fairValueGap.new(currentLow,last2High,BULLISH,fairValueGapBox(lastTime,currentTime,currentLow,math.avg(currentLow,last2High),fairValueGapBullishColor),fairValueGapBox(lastTime,currentTime,math.avg(currentLow,last2High),last2High,fairValueGapBullishColor)))
+    if bearishFairValueGap
+        currentAlerts.bearishFairValueGap := true
+        fairValueGaps.unshift(fairValueGap.new(currentHigh,last2Low,BEARISH,fairValueGapBox(lastTime,currentTime,currentHigh,math.avg(currentHigh,last2Low),fairValueGapBearishColor),fairValueGapBox(lastTime,currentTime,math.avg(currentHigh,last2Low),last2Low,fairValueGapBearishColor)))
+
+getStyle(string style) =>
+    switch style
+        SOLID => line.style_solid
+        DASHED => line.style_dashed
+        DOTTED => line.style_dotted
+
+drawLevels(string tf, bool sameTimeframe, string style, color levelColor) =>
+    [topLevel, bottomLevel, leftTime, rightTime] = request.security(syminfo.tickerid, tf, [high[1], low[1], time[1], time],lookahead = barmerge.lookahead_on)
+
+    float parsedTop         = sameTimeframe ? high : topLevel
+    float parsedBottom      = sameTimeframe ? low : bottomLevel    
+
+    int parsedLeftTime      = sameTimeframe ? time : leftTime
+    int parsedRightTime     = sameTimeframe ? time : rightTime
+
+    int parsedTopTime       = time
+    int parsedBottomTime    = time
+
+    if not sameTimeframe
+        int leftIndex               = times.binary_search_rightmost(parsedLeftTime)
+        int rightIndex              = times.binary_search_rightmost(parsedRightTime)
+
+        array<int> timeArray        = times.slice(leftIndex,rightIndex)
+        array<float> topArray       = highs.slice(leftIndex,rightIndex)
+        array<float> bottomArray    = lows.slice(leftIndex,rightIndex)
+
+        parsedTopTime               := timeArray.size() > 0 ? timeArray.get(topArray.indexof(topArray.max())) : initialTime
+        parsedBottomTime            := timeArray.size() > 0 ? timeArray.get(bottomArray.indexof(bottomArray.min())) : initialTime
+
+    var line topLine        = line.new(na, na, na, na, xloc = xloc.bar_time, color = levelColor, style = getStyle(style))
+    var line bottomLine     = line.new(na, na, na, na, xloc = xloc.bar_time, color = levelColor, style = getStyle(style))
+    var label topLabel      = label.new(na, na, xloc = xloc.bar_time, text = str.format('P{0}H',tf), color=color(na), textcolor = levelColor, size = size.small, style = label.style_label_left)
+    var label bottomLabel   = label.new(na, na, xloc = xloc.bar_time, text = str.format('P{0}L',tf), color=color(na), textcolor = levelColor, size = size.small, style = label.style_label_left)
+
+    topLine.set_first_point(    chart.point.new(parsedTopTime,na,parsedTop))
+    topLine.set_second_point(   chart.point.new(last_bar_time + 20 * (time-time[1]),na,parsedTop))   
+    topLabel.set_point(         chart.point.new(last_bar_time + 20 * (time-time[1]),na,parsedTop))
+
+    bottomLine.set_first_point( chart.point.new(parsedBottomTime,na,parsedBottom))    
+    bottomLine.set_second_point(chart.point.new(last_bar_time + 20 * (time-time[1]),na,parsedBottom))
+    bottomLabel.set_point(      chart.point.new(last_bar_time + 20 * (time-time[1]),na,parsedBottom))
+
+higherTimeframe(string tf) => timeframe.in_seconds(tf) > timeframe.in_seconds()
+
+updateTrailingExtremes() =>
+    trailing.top            := math.max(high,trailing.top)
+    trailing.lastTopTime    := trailing.top == high ? time : trailing.lastTopTime
+    trailing.bottom         := math.min(low,trailing.bottom)
+    trailing.lastBottomTime := trailing.bottom == low ? time : trailing.lastBottomTime
+
+drawHighLowSwings() =>
+    var line topLine        = line.new(na, na, na, na, color = swingBearishColor, xloc = xloc.bar_time)
+    var line bottomLine     = line.new(na, na, na, na, color = swingBullishColor, xloc = xloc.bar_time)
+    var label topLabel      = label.new(na, na, color=color(na), textcolor = swingBearishColor, xloc = xloc.bar_time, style = label.style_label_down, size = size.tiny)
+    var label bottomLabel   = label.new(na, na, color=color(na), textcolor = swingBullishColor, xloc = xloc.bar_time, style = label.style_label_up, size = size.tiny)
+
+    rightTimeBar            = last_bar_time + 20 * (time - time[1])
+
+    topLine.set_first_point(    chart.point.new(trailing.lastTopTime, na, trailing.top))
+    topLine.set_second_point(   chart.point.new(rightTimeBar, na, trailing.top))
+    topLabel.set_point(         chart.point.new(rightTimeBar, na, trailing.top))
+    topLabel.set_text(          swingTrend.bias == BEARISH ? 'Strong High' : 'Weak High')
+
+    bottomLine.set_first_point( chart.point.new(trailing.lastBottomTime, na, trailing.bottom))
+    bottomLine.set_second_point(chart.point.new(rightTimeBar, na, trailing.bottom))
+    bottomLabel.set_point(      chart.point.new(rightTimeBar, na, trailing.bottom))
+    bottomLabel.set_text(       swingTrend.bias == BULLISH ? 'Strong Low' : 'Weak Low')
+
+drawZone(float labelLevel, int labelIndex, float top, float bottom, string tag, color zoneColor, string style) =>
+    var label l_abel    = label.new(na,na,text = tag, color=color(na),textcolor = zoneColor, style = style, size = size.small)
+    var box b_ox        = box.new(na,na,na,na,bgcolor = color.new(zoneColor,80),border_color = color(na), xloc = xloc.bar_time)
+
+    b_ox.set_top_left_point(    chart.point.new(trailing.barTime,na,top))
+    b_ox.set_bottom_right_point(chart.point.new(last_bar_time,na,bottom))
+
+    l_abel.set_point(           chart.point.new(na,labelIndex,labelLevel))
+
+drawPremiumDiscountZones() =>
+    drawZone(trailing.top, math.round(0.5*(trailing.barIndex + last_bar_index)), trailing.top, 0.95*trailing.top + 0.05*trailing.bottom, 'Premium', premiumZoneColor, label.style_label_down)
+    equilibriumLevel = math.avg(trailing.top, trailing.bottom)
+    drawZone(equilibriumLevel, last_bar_index, 0.525*trailing.top + 0.475*trailing.bottom, 0.525*trailing.bottom + 0.475*trailing.top, 'Equilibrium', equilibriumZoneColorInput, label.style_label_left)
+    drawZone(trailing.bottom, math.round(0.5*(trailing.barIndex + last_bar_index)), 0.95*trailing.bottom + 0.05*trailing.top, trailing.bottom, 'Discount', discountZoneColor, label.style_label_up)
+
+// Execution LuxAlgo SMC
+getCurrentStructure(equalHighsLowsLengthInput, true, false)
+if showInternalsInput
+    getCurrentStructure(3, false, true)
+    displayStructure(true)
+if showStructureInput
+    getCurrentStructure(swingsLengthInput, false, false)
+    displayStructure(false)
+
+deleteOrderBlocks(true)
+deleteOrderBlocks(false)
+
+if showFairValueGapsInput
+    deleteFairValueGaps()
+    drawFairValueGaps()
+
+updateTrailingExtremes()
+
+if barstate.islast
+    if showInternalOrderBlocksInput
+        drawOrderBlocks(true)
+    if showSwingOrderBlocksInput
+        drawOrderBlocks(false)
+    if showHighLowSwingsInput
+        drawHighLowSwings()
+    if showDailyLevelsInput and higherTimeframe('D')
+        drawLevels('D', timeframe.isdaily, dailyLevelsStyleInput, dailyLevelsColorInput)
+    if showWeeklyLevelsInput and higherTimeframe('W')
+        drawLevels('W', timeframe.isweekly, weeklyLevelsStyleInput, weeklyLevelsColorInput)
+    if showMonthlyLevelsInput and higherTimeframe('M')
+        drawLevels('M', timeframe.ismonthly, monthlyLevelsStyleInput, monthlyLevelsColorInput)
+    if showPremiumDiscountZonesInput
+        drawPremiumDiscountZones()
+
+// Unified Bar Coloring (EMA Cross Signal priority, then SMC Trend Color)
+color unifiedBarCol = na
+if paintEMABars and (bull_8_20 or bull_20_50 or bull_50_200)
+    unifiedBarCol := color.new(color.teal, 0)
+else if paintEMABars and (bear_8_20 or bear_20_50 or bear_50_200)
+    unifiedBarCol := color.new(color.maroon, 0)
+else if showTrendInput
+    unifiedBarCol := internalTrend.bias == BULLISH ? GREEN : RED
+
+barcolor(unifiedBarCol, title="Unified Signal / Trend Bar Color")
+
+
+// ============================================================================
+// MODULE 5: FLUIDTRADES - SMC LITE (SUPPLY & DEMAND ZONES & ZIGZAG)
+// ============================================================================
+FT_GROUP     = '5. FluidTrades SMC Lite'
+FT_VISUAL    = '5. FluidTrades: Visual Settings'
+
+ft_show_sd                    = input.bool(true, title = 'Show Supply & Demand Zones', group = FT_GROUP)
+ft_swing_length               = input.int(10, title = 'Swing High/Low Length', group = FT_GROUP, minval = 1, maxval = 50)
+ft_history_to_keep            = input.int(20, title = 'History To Keep', group = FT_GROUP, minval = 5, maxval = 50)
+ft_box_width                  = input.float(2.5, title = 'Supply/Demand Box Width', group = FT_GROUP, minval = 1, maxval = 10, step = 0.5)
+
+ft_show_zigzag                = input.bool(false, title = 'Show Zig Zag', group = FT_VISUAL, inline = 'ft1')
+ft_show_pa_labels             = input.bool(false, title = 'Show Price Action Labels', group = FT_VISUAL, inline = 'ft2')
+ft_supply_color               = input.color(color.new(#EDEDED,70), title = 'Supply', group = FT_VISUAL, inline = 'ft3')
+ft_supply_outline_color       = input.color(color.new(color.white,75), title = 'Outline', group = FT_VISUAL, inline = 'ft3')
+ft_demand_color               = input.color(color.new(#00FFFF,70), title = 'Demand', group = FT_VISUAL, inline = 'ft4')
+ft_demand_outline_color       = input.color(color.new(color.white,75), title = 'Outline', group = FT_VISUAL, inline = 'ft4')
+ft_bos_label_color            = input.color(color.white, title = 'BOS Label', group = FT_VISUAL, inline = 'ft5')
+ft_poi_label_color            = input.color(color.white, title = 'POI Label', group = FT_VISUAL, inline = 'ft7')
+ft_swing_type_color           = input.color(color.black, title = 'Price Action Label', group = FT_VISUAL, inline = 'ft8')
+ft_zigzag_color               = input.color(color.new(#000000,0), title = 'Zig Zag', group = FT_VISUAL, inline = 'ft9')
+
+ft_f_array_add_pop(arr, new_val) =>
+    array.unshift(arr, new_val)
+    array.pop(arr)
+
+ft_f_sh_sl_labels(arr, swing_type) =>
+    var string label_text = na
+    if swing_type == 1
+        label_text := array.get(arr, 0) >= array.get(arr, 1) ? 'HH' : 'LH'
+        label.new(bar_index - ft_swing_length, array.get(arr,0), text = label_text, style=label.style_label_down, textcolor = ft_swing_type_color, color = color.new(ft_swing_type_color, 100), size = size.tiny)
+    else if swing_type == -1
+        label_text := array.get(arr, 0) >= array.get(arr, 1) ? 'HL' : 'LL'
+        label.new(bar_index - ft_swing_length, array.get(arr,0), text = label_text, style=label.style_label_up, textcolor = ft_swing_type_color, color = color.new(ft_swing_type_color, 100), size = size.tiny)
+
+ft_f_check_overlapping(new_poi, box_array, atr_val) =>
+    atr_threshold = atr_val * 2
+    okay_to_draw = true
+    if array.size(box_array) > 0
+        for i = 0 to array.size(box_array) - 1
+            box_item = array.get(box_array, i)
+            if not na(box_item)
+                top = box.get_top(box_item)
+                bottom = box.get_bottom(box_item)
+                poi = (top + bottom) / 2
+                upper_boundary = poi + atr_threshold
+                lower_boundary = poi - atr_threshold
+                if new_poi >= lower_boundary and new_poi <= upper_boundary
+                    okay_to_draw := false
+                    break
+    okay_to_draw
+
+ft_f_supply_demand(value_array, bn_array, box_array, label_array, box_type, atr_val) =>
+    atr_buffer = atr_val * (ft_box_width / 10)
+    box_left = array.get(bn_array, 0)
+    box_right = bar_index
+
+    var float box_top = 0.00
+    var float box_bottom = 0.00
+    var float poi = 0.00
+
+    if box_type == 1
+        box_top := array.get(value_array, 0)
+        box_bottom := box_top - atr_buffer
+        poi := (box_top + box_bottom) / 2
+    else if box_type == -1
+        box_bottom := array.get(value_array, 0)
+        box_top := box_bottom + atr_buffer
+        poi := (box_top + box_bottom) / 2
+
+    okay_to_draw = ft_f_check_overlapping(poi, box_array, atr_val)
+
+    if box_type == 1 and okay_to_draw
+        last_box = array.get(box_array, array.size(box_array) - 1)
+        if not na(last_box)
+            box.delete(last_box)
+        ft_f_array_add_pop(box_array, box.new(left = box_left, top = box_top, right = box_right, bottom = box_bottom, border_color = ft_supply_outline_color,
+             bgcolor = ft_supply_color, extend = extend.right, text = 'SUPPLY', text_halign = text.align_center, text_valign = text.align_center, text_color = ft_poi_label_color, text_size = size.small, xloc = xloc.bar_index))
+        
+        last_lbl = array.get(label_array, array.size(label_array) - 1)
+        if not na(last_lbl)
+            box.delete(last_lbl)
+        ft_f_array_add_pop(label_array, box.new(left = box_left, top = poi, right = box_right, bottom = poi, border_color = color.new(ft_poi_label_color,90),
+             bgcolor = color.new(ft_poi_label_color,90), extend = extend.right, text = 'POI', text_halign = text.align_left, text_valign = text.align_center, text_color = ft_poi_label_color, text_size = size.small, xloc = xloc.bar_index))
+
+    else if box_type == -1 and okay_to_draw
+        last_box = array.get(box_array, array.size(box_array) - 1)
+        if not na(last_box)
+            box.delete(last_box)
+        ft_f_array_add_pop(box_array, box.new(left = box_left, top = box_top, right = box_right, bottom = box_bottom, border_color = ft_demand_outline_color,
+             bgcolor = ft_demand_color, extend = extend.right, text = 'DEMAND', text_halign = text.align_center, text_valign = text.align_center, text_color = ft_poi_label_color, text_size = size.small, xloc = xloc.bar_index))
+        
+        last_lbl = array.get(label_array, array.size(label_array) - 1)
+        if not na(last_lbl)
+            box.delete(last_lbl)
+        ft_f_array_add_pop(label_array, box.new(left = box_left, top = poi, right = box_right, bottom = poi, border_color = color.new(ft_poi_label_color,90),
+             bgcolor = color.new(ft_poi_label_color,90), extend = extend.right, text = 'POI', text_halign = text.align_left, text_valign = text.align_center, text_color = ft_poi_label_color, text_size = size.small, xloc = xloc.bar_index))
+
+ft_f_sd_to_bos(box_array, bos_array, label_array, zone_type) =>
+    if zone_type == 1
+        if array.size(box_array) > 0
+            for i = 0 to array.size(box_array) - 1
+                curr_box = array.get(box_array, i)
+                if not na(curr_box)
+                    level_to_break = box.get_top(curr_box)
+                    if close >= level_to_break
+                        copied_box = box.copy(curr_box)
+                        ft_f_array_add_pop(bos_array, copied_box)
+                        mid = (box.get_top(curr_box) + box.get_bottom(curr_box)) / 2
+                        first_bos = array.get(bos_array, 0)
+                        box.set_top(first_bos, mid)
+                        box.set_bottom(first_bos, mid)
+                        box.set_extend(first_bos, extend.none)
+                        box.set_right(first_bos, bar_index)
+                        box.set_text(first_bos, 'BOS')
+                        box.set_text_color(first_bos, ft_bos_label_color)
+                        box.set_text_size(first_bos, size.small)
+                        box.set_text_halign(first_bos, text.align_center)
+                        box.set_text_valign(first_bos, text.align_center)
+                        box.delete(curr_box)
+                        lbl_box = array.get(label_array, i)
+                        if not na(lbl_box)
+                            box.delete(lbl_box)
+
+    if zone_type == -1
+        if array.size(box_array) > 0
+            for i = 0 to array.size(box_array) - 1
+                curr_box = array.get(box_array, i)
+                if not na(curr_box)
+                    level_to_break = box.get_bottom(curr_box)
+                    if close <= level_to_break
+                        copied_box = box.copy(curr_box)
+                        ft_f_array_add_pop(bos_array, copied_box)
+                        mid = (box.get_top(curr_box) + box.get_bottom(curr_box)) / 2
+                        first_bos = array.get(bos_array, 0)
+                        box.set_top(first_bos, mid)
+                        box.set_bottom(first_bos, mid)
+                        box.set_extend(first_bos, extend.none)
+                        box.set_right(first_bos, bar_index)
+                        box.set_text(first_bos, 'BOS')
+                        box.set_text_color(first_bos, ft_bos_label_color)
+                        box.set_text_size(first_bos, size.small)
+                        box.set_text_halign(first_bos, text.align_center)
+                        box.set_text_valign(first_bos, text.align_center)
+                        box.delete(curr_box)
+                        lbl_box = array.get(label_array, i)
+                        if not na(lbl_box)
+                            box.delete(lbl_box)
+
+ft_f_extend_box_endpoint(box_array) =>
+    if array.size(box_array) > 0
+        for i = 0 to array.size(box_array) - 1
+            curr_box = array.get(box_array, i)
+            if not na(curr_box)
+                box.set_right(curr_box, bar_index + 100)
+
+ft_atr        = ta.atr(50)
+ft_swing_high = ta.pivothigh(high, ft_swing_length, ft_swing_length)
+ft_swing_low  = ta.pivotlow(low, ft_swing_length, ft_swing_length)
+
+var ft_swing_high_values = array.new_float(5, 0.00)
+var ft_swing_low_values  = array.new_float(5, 0.00)
+var ft_swing_high_bns    = array.new_int(5, 0)
+var ft_swing_low_bns     = array.new_int(5, 0)
+
+var current_supply_box   = array.new_box(ft_history_to_keep, na)
+var current_demand_box   = array.new_box(ft_history_to_keep, na)
+var current_supply_poi   = array.new_box(ft_history_to_keep, na)
+var current_demand_poi   = array.new_box(ft_history_to_keep, na)
+
+var supply_bos           = array.new_box(5, na)
+var demand_bos           = array.new_box(5, na)
+
+if ft_show_sd
+    if not na(ft_swing_high)
+        ft_f_array_add_pop(ft_swing_high_values, ft_swing_high)
+        ft_f_array_add_pop(ft_swing_high_bns, bar_index[ft_swing_length])
+        if ft_show_pa_labels
+            ft_f_sh_sl_labels(ft_swing_high_values, 1)
+        ft_f_supply_demand(ft_swing_high_values, ft_swing_high_bns, current_supply_box, current_supply_poi, 1, ft_atr)
+
+    else if not na(ft_swing_low)
+        ft_f_array_add_pop(ft_swing_low_values, ft_swing_low)
+        ft_f_array_add_pop(ft_swing_low_bns, bar_index[ft_swing_length])
+        if ft_show_pa_labels
+            ft_f_sh_sl_labels(ft_swing_low_values, -1)
+        ft_f_supply_demand(ft_swing_low_values, ft_swing_low_bns, current_demand_box, current_demand_poi, -1, ft_atr)
+
+    ft_f_sd_to_bos(current_supply_box, supply_bos, current_supply_poi, 1)
+    ft_f_sd_to_bos(current_demand_box, demand_bos, current_demand_poi, -1)
+
+    ft_f_extend_box_endpoint(current_supply_box)
+    ft_f_extend_box_endpoint(current_demand_box)
+
+// FluidTrades ZigZag
+ft_h = ta.highest(high, ft_swing_length * 2 + 1)
+ft_l = ta.lowest(low, ft_swing_length * 2 + 1)
+
+ft_isMin(len) => ft_l == low[len]
+ft_isMax(len) => ft_h == high[len]
+
+var ft_dirUp    = false
+var ft_lastLow  = high * 100
+var ft_lastHigh = 0.0
+var ft_timeLow  = bar_index
+var ft_timeHigh = bar_index
+var line ft_li  = na
+
+ft_drawLine() =>
+    _li_color = ft_show_zigzag ? ft_zigzag_color : color.new(#ffffff, 100)
+    line.new(ft_timeHigh - ft_swing_length, ft_lastHigh, ft_timeLow - ft_swing_length, ft_lastLow, xloc.bar_index, color=_li_color, width=2)
+
+if ft_show_zigzag
+    if ft_dirUp
+        if ft_isMin(ft_swing_length) and low[ft_swing_length] < ft_lastLow
+            ft_lastLow := low[ft_swing_length]
+            ft_timeLow := bar_index
+            line.delete(ft_li)
+            ft_li := ft_drawLine()
+        if ft_isMax(ft_swing_length) and high[ft_swing_length] > ft_lastLow
+            ft_lastHigh := high[ft_swing_length]
+            ft_timeHigh := bar_index
+            ft_dirUp := false
+            ft_li := ft_drawLine()
+
+    if not ft_dirUp
+        if ft_isMax(ft_swing_length) and high[ft_swing_length] > ft_lastHigh
+            ft_lastHigh := high[ft_swing_length]
+            ft_timeHigh := bar_index
+            line.delete(ft_li)
+            ft_li := ft_drawLine()
+        if ft_isMin(ft_swing_length) and low[ft_swing_length] < ft_lastHigh
+            ft_lastLow := low[ft_swing_length]
+            ft_timeLow := bar_index
+            ft_dirUp := true
+            ft_li := ft_drawLine()
+            if ft_isMax(ft_swing_length) and high[ft_swing_length] > ft_lastLow
+                ft_lastHigh := high[ft_swing_length]
+                ft_timeHigh := bar_index
+                ft_dirUp := false
+                ft_li := ft_drawLine()
+
+// ============================================================================
+// ALERT CONDITIONS (EMA CROSS & SMC STRUCTURE)
+// ============================================================================
+alertcondition(condition=bull_8_20,   title="Fast Cross UP (8/20)",   message="EMA 8 crossed ABOVE EMA 20")
+alertcondition(condition=bear_8_20,   title="Fast Cross DOWN (8/20)", message="EMA 8 crossed BELOW EMA 20")
+alertcondition(condition=bull_20_50,  title="Mid Cross UP (20/50)",   message="EMA 20 crossed ABOVE EMA 50")
+alertcondition(condition=bear_20_50,  title="Mid Cross DOWN (20/50)", message="EMA 20 crossed BELOW EMA 50")
+alertcondition(condition=bull_50_200, title="Golden Cross (50/200)",  message="EMA 50 crossed ABOVE EMA 200 (GOLDEN CROSS)")
+alertcondition(condition=bear_50_200, title="Death Cross (50/200)",   message="EMA 50 crossed BELOW EMA 200 (DEATH CROSS)")
+alertcondition(condition=currentAlerts.internalBullishBOS or currentAlerts.swingBullishBOS,     title="Bullish BOS",   message="Bullish BOS Detected")
+alertcondition(condition=currentAlerts.internalBearishBOS or currentAlerts.swingBearishBOS,     title="Bearish BOS",   message="Bearish BOS Detected")
+alertcondition(condition=currentAlerts.internalBullishCHoCH or currentAlerts.swingBullishCHoCH, title="Bullish CHoCH", message="Bullish CHoCH Detected")
+alertcondition(condition=currentAlerts.internalBearishCHoCH or currentAlerts.swingBearishCHoCH, title="Bearish CHoCH", message="Bearish CHoCH Detected")
