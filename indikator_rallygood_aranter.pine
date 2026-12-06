@@ -1,0 +1,390 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © okoltova
+
+//@version=6
+indicator(
+     title              = "Rally Good + MACD Divergences Aranter",
+     shorttitle         = "RallyGood + MACD Aranter",
+     overlay            = false,
+     max_labels_count   = 100,
+     max_polylines_count = 5,
+     max_bars_back      = 2000
+ )
+
+// ============================================================================
+// GRUP 1: INPUT RALLY GOOD (RS LINE, DOT GREEN, DOT RED & RATING)
+// ============================================================================
+string GRP_RG         = "1. Rally Good (RS Line & Dots)"
+bool   showRallyGood  = input.bool(true, title="Show Rally Good (RS Line & Dots)", group=GRP_RG)
+bool   hideRating     = input.bool(false, title="Hide Signal Rating Label", group=GRP_RG)
+float  rgSrc          = input.source(close, title="RS Source", group=GRP_RG)
+string compSym        = input.symbol("IDX:COMPOSITE", title="Comparative Symbol", group=GRP_RG)
+int    barsBack       = input.int(233, title="No of Bars Back", minval=10, maxval=1500, group=GRP_RG)
+color  rsLineColor    = input.color(color.white, title="RS Line Color", group=GRP_RG)
+int    rsLineWidth    = input.int(2, title="RS Line Width", minval=1, maxval=4, group=GRP_RG)
+bool   showRedPrice   = input.bool(true, title="Show Dot Red Price", group=GRP_RG)
+bool   showGreenPrice = input.bool(false, title="Show Dot Green Price", group=GRP_RG)
+string redDotSizeOpt  = input.string("Small", title="Dot Red Size", options=["Tiny", "Small", "Normal"], group=GRP_RG)
+string grnDotSizeOpt  = input.string("Small", title="Dot Green Size", options=["Tiny", "Small", "Normal"], group=GRP_RG)
+
+// ============================================================================
+// GRUP 2: INPUT MACD & DIVERGENCES (@DaviddTech Ported to Pine v6)
+// ============================================================================
+string GRP_MACD       = "2. MACD & Divergences"
+bool   showMacd       = input.bool(true, title="Show MACD & Histogram", group=GRP_MACD)
+int    fast_length    = input.int(12, title="Fast Length", minval=1, group=GRP_MACD)
+int    slow_length    = input.int(26, title="Slow Length", minval=1, group=GRP_MACD)
+float  macd_src       = input.source(close, title="MACD Source", group=GRP_MACD)
+int    signal_length  = input.int(9, title="Signal Smoothing", minval=1, maxval=50, group=GRP_MACD)
+string sma_source     = input.string("EMA", title="Oscillator MA Type", options=["SMA", "EMA"], group=GRP_MACD)
+string sma_signal     = input.string("EMA", title="Signal Line MA Type", options=["SMA", "EMA"], group=GRP_MACD)
+
+bool   donttouchzero  = input.bool(true, title="Don't touch the zero line?", group=GRP_MACD)
+int    lbR            = input.int(5, title="Pivot Lookback Right", minval=1, group=GRP_MACD)
+int    lbL            = input.int(5, title="Pivot Lookback Left", minval=1, group=GRP_MACD)
+int    rangeUpper     = input.int(60, title="Max of Lookback Range", minval=5, group=GRP_MACD)
+int    rangeLower     = input.int(5, title="Min of Lookback Range", minval=1, group=GRP_MACD)
+bool   plotBull       = input.bool(true, title="Plot Regular Bullish", group=GRP_MACD)
+bool   plotHiddenBull = input.bool(false, title="Plot Hidden Bullish", group=GRP_MACD)
+bool   plotBear       = input.bool(true, title="Plot Regular Bearish", group=GRP_MACD)
+bool   plotHiddenBear = input.bool(false, title="Plot Hidden Bearish", group=GRP_MACD)
+
+string GRP_COL        = "3. MACD Color Settings"
+color  col_macd       = input.color(#2962FF, title="MACD Line", group=GRP_COL, inline="MACD")
+color  col_signal     = input.color(#FF6D00, title="Signal Line", group=GRP_COL, inline="Signal")
+color  col_grow_above = input.color(#26A69A, title="Above Grow", group=GRP_COL, inline="Above")
+color  col_fall_above = input.color(#B2DFDB, title="Fall", group=GRP_COL, inline="Above")
+color  col_grow_below = input.color(#FFCDD2, title="Below Grow", group=GRP_COL, inline="Below")
+color  col_fall_below = input.color(#FF5252, title="Fall", group=GRP_COL, inline="Below")
+
+getDotSize(string sz) =>
+    switch sz
+        "Tiny"   => size.tiny
+        "Small"  => size.small
+        "Normal" => size.normal
+        => size.small
+
+// ============================================================================
+// PERHITUNGAN MACD & DIVERGENCES
+// ============================================================================
+float fast_ma = sma_source == "SMA" ? ta.sma(macd_src, fast_length) : ta.ema(macd_src, fast_length)
+float slow_ma = sma_source == "SMA" ? ta.sma(macd_src, slow_length) : ta.ema(macd_src, slow_length)
+float macd    = fast_ma - slow_ma
+float signal  = sma_signal == "SMA" ? ta.sma(macd, signal_length) : ta.ema(macd, signal_length)
+float hist    = macd - signal
+
+color histColor = hist >= 0 ? (hist[1] < hist ? col_grow_above : col_fall_above) : (hist[1] < hist ? col_grow_below : col_fall_below)
+
+plot(showMacd ? hist : na, title="Histogram", style=plot.style_columns, color=histColor)
+plot(showMacd ? macd : na, title="MACD", color=col_macd)
+plot(showMacd ? signal : na, title="Signal", color=col_signal)
+
+color bearColor       = color.red
+color bullColor       = color.green
+color hiddenBullColor = color.new(color.green, 80)
+color hiddenBearColor = color.new(color.red, 80)
+color textColor       = color.white
+color noneColor       = color.new(color.white, 100)
+
+float osc     = macd
+bool  plFound = not na(ta.pivotlow(osc, lbL, lbR))
+bool  phFound = not na(ta.pivothigh(osc, lbL, lbR))
+
+// Wajib dievaluasi di setiap bar pada Pine v6 agar riwayat state konsisten
+float prevPlOsc   = ta.valuewhen(plFound, osc[lbR], 1)
+float prevPlLow   = ta.valuewhen(plFound, low[lbR], 1)
+int   barsSincePl = ta.barssince(plFound[1])
+bool  inRangePl   = rangeLower <= barsSincePl and barsSincePl <= rangeUpper
+float oscHighest0 = ta.highest(osc, lbL + lbR + 5)
+
+float prevPhOsc   = ta.valuewhen(phFound, osc[lbR], 1)
+float prevPhHigh  = ta.valuewhen(phFound, high[lbR], 1)
+int   barsSincePh = ta.barssince(phFound[1])
+bool  inRangePh   = rangeLower <= barsSincePh and barsSincePh <= rangeUpper
+float oscLowest0  = ta.lowest(osc, lbL + lbR + 5)
+
+// 1. Regular Bullish Divergence
+bool oscHL    = osc[lbR] > prevPlOsc and inRangePl and osc[lbR] < 0
+bool priceLL  = low[lbR] < prevPlLow
+bool blowzero = donttouchzero ? oscHighest0 < 0 : true
+bool bullCond = showMacd and plotBull and priceLL and oscHL and plFound and blowzero
+
+plot(
+     showMacd and plFound ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Regular Bullish",
+     linewidth = 2,
+     color     = bullCond ? bullColor : noneColor
+ )
+
+plotshape(
+     bullCond ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Regular Bullish Label",
+     text      = " Bull ",
+     style     = shape.labelup,
+     location  = location.absolute,
+     color     = bullColor,
+     textcolor = textColor
+ )
+
+// 2. Hidden Bullish Divergence
+bool oscLL          = osc[lbR] < prevPlOsc and inRangePl
+bool priceHL        = low[lbR] > prevPlLow
+bool hiddenBullCond = showMacd and plotHiddenBull and priceHL and oscLL and plFound
+
+plot(
+     showMacd and plFound ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Hidden Bullish",
+     linewidth = 2,
+     color     = hiddenBullCond ? hiddenBullColor : noneColor
+ )
+
+plotshape(
+     hiddenBullCond ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Hidden Bullish Label",
+     text      = " H Bull ",
+     style     = shape.labelup,
+     location  = location.absolute,
+     color     = bullColor,
+     textcolor = textColor
+ )
+
+// 3. Regular Bearish Divergence
+bool oscLH    = osc[lbR] < prevPhOsc and inRangePh and osc[lbR] > 0
+bool bearzero = donttouchzero ? oscLowest0 > 0 : true
+bool priceHH  = high[lbR] > prevPhHigh
+bool bearCond = showMacd and plotBear and priceHH and oscLH and phFound and bearzero
+
+plot(
+     showMacd and phFound ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Regular Bearish",
+     linewidth = 2,
+     color     = bearCond ? bearColor : noneColor
+ )
+
+plotshape(
+     bearCond ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Regular Bearish Label",
+     text      = " Bear ",
+     style     = shape.labeldown,
+     location  = location.absolute,
+     color     = bearColor,
+     textcolor = textColor
+ )
+
+// 4. Hidden Bearish Divergence
+bool oscHH          = osc[lbR] > prevPhOsc and inRangePh
+bool priceLH        = high[lbR] < prevPhHigh
+bool hiddenBearCond = showMacd and plotHiddenBear and priceLH and oscHH and phFound
+
+plot(
+     showMacd and phFound ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Hidden Bearish",
+     linewidth = 2,
+     color     = hiddenBearCond ? hiddenBearColor : noneColor
+ )
+
+plotshape(
+     hiddenBearCond ? osc[lbR] : na,
+     offset    = -lbR,
+     title     = "Hidden Bearish Label",
+     text      = " H Bear ",
+     style     = shape.labeldown,
+     location  = location.absolute,
+     color     = bearColor,
+     textcolor = textColor
+ )
+
+// ============================================================================
+// PERHITUNGAN RALLY GOOD (RS LINE, DOT GREEN, DOT RED & RATING 1-99)
+// ============================================================================
+float compClose = request.security(compSym, timeframe.period, close)
+max_bars_back(rgSrc, 2000)
+max_bars_back(close, 2000)
+max_bars_back(compClose, 2000)
+
+float rs = (not na(compClose) and compClose != 0.0) ? (rgSrc / compClose) : na
+max_bars_back(rs, 2000)
+
+// Simpan juga nilai RS murni di Data Window agar tetap terbaca presisi
+plot(rs, title="Raw RS Value", display=display.data_window)
+
+int   hb        = ta.highestbars(rs, barsBack)
+int   lb        = ta.lowestbars(rs, barsBack)
+float rsHighest = ta.highest(rs, barsBack)
+float rsLowest  = ta.lowest(rs, barsBack)
+
+// Rentang vertikal panel MACD selama 233 bar terakhir untuk auto-scaling proporsional RS Line
+float macdElemHigh = math.max(macd, math.max(signal, hist))
+float macdElemLow  = math.min(macd, math.min(signal, hist))
+float macdPaneTop  = ta.highest(macdElemHigh, barsBack)
+float macdPaneBot  = ta.lowest(macdElemLow, barsBack)
+
+// Rating Sinyal Skala 1 - 99
+int q1 = math.max(1, int(math.round(barsBack * 0.25)))
+int q2 = math.max(2, int(math.round(barsBack * 0.50)))
+int q3 = math.max(3, int(math.round(barsBack * 0.75)))
+int q4 = barsBack
+
+float sQ1 = (bar_index >= q1 and not na(rgSrc[q1]) and rgSrc[q1] != 0.0) ? (rgSrc / rgSrc[q1]) : 1.0
+float sQ2 = (bar_index >= q2 and not na(rgSrc[q2]) and rgSrc[q2] != 0.0) ? (rgSrc / rgSrc[q2]) : 1.0
+float sQ3 = (bar_index >= q3 and not na(rgSrc[q3]) and rgSrc[q3] != 0.0) ? (rgSrc / rgSrc[q3]) : 1.0
+float sQ4 = (bar_index >= q4 and not na(rgSrc[q4]) and rgSrc[q4] != 0.0) ? (rgSrc / rgSrc[q4]) : 1.0
+
+float cQ1 = (bar_index >= q1 and not na(compClose[q1]) and compClose[q1] != 0.0) ? (compClose / compClose[q1]) : 1.0
+float cQ2 = (bar_index >= q2 and not na(compClose[q2]) and compClose[q2] != 0.0) ? (compClose / compClose[q2]) : 1.0
+float cQ3 = (bar_index >= q3 and not na(compClose[q3]) and compClose[q3] != 0.0) ? (compClose / compClose[q3]) : 1.0
+float cQ4 = (bar_index >= q4 and not na(compClose[q4]) and compClose[q4] != 0.0) ? (compClose / compClose[q4]) : 1.0
+
+float stockScore = 0.4 * sQ1 + 0.2 * sQ2 + 0.2 * sQ3 + 0.2 * sQ4
+float compScore  = 0.4 * cQ1 + 0.2 * cQ2 + 0.2 * cQ3 + 0.2 * cQ4
+float rawRatio   = compScore != 0.0 ? (stockScore / compScore) : 1.0
+int   rsRating   = int(math.round(math.min(99.0, math.max(1.0, 50.0 + (rawRatio - 1.0) * 100.0))))
+
+// ============================================================================
+// RENDERING AUTO-SCALED RS LINE + DOT GREEN + DOT RED + RATING DI PANEL SAMA
+// ============================================================================
+var polyline rsPoly        = na
+var label    redDotLbl     = na
+var label    redPriceLbl   = na
+var label    greenDotLbl   = na
+var label    greenPriceLbl = na
+var label    ratingLbl     = na
+
+if barstate.islast
+    polyline.delete(rsPoly)
+    label.delete(redDotLbl)
+    label.delete(redPriceLbl)
+    label.delete(greenDotLbl)
+    label.delete(greenPriceLbl)
+    label.delete(ratingLbl)
+
+    if showRallyGood and not na(rsHighest) and not na(rsLowest)
+        // Gunakan skala MACD jika MACD aktif, atau skala RS asli jika MACD disembunyikan
+        float targetTop = (showMacd and not na(macdPaneTop)) ? macdPaneTop : rsHighest
+        float targetBot = (showMacd and not na(macdPaneBot)) ? macdPaneBot : rsLowest
+        float rsSpan    = (rsHighest - rsLowest) != 0.0 ? (rsHighest - rsLowest) : 1.0
+        float paneSpan  = (targetTop - targetBot) != 0.0 ? (targetTop - targetBot) : 1.0
+
+        // Gambar kurva putih RS Line utuh tanpa distorsi (skala linier seragam dari kiri ke kanan)
+        int maxDraw = math.min(bar_index, math.max(barsBack + 150, 450))
+        array<chart.point> pts = array.new<chart.point>()
+        for step = 0 to maxDraw
+            int k = maxDraw - step
+            float rVal = rs[k]
+            if not na(rVal)
+                float yScaled = targetBot + ((rVal - rsLowest) / rsSpan) * paneSpan
+                array.push(pts, chart.point.from_index(bar_index - k, yScaled))
+
+        if array.size(pts) > 1
+            rsPoly := polyline.new(
+                 points     = pts,
+                 closed     = false,
+                 curved     = false,
+                 xloc       = xloc.bar_index,
+                 line_color = rsLineColor,
+                 line_width = rsLineWidth
+             )
+
+        // 1. DOT RED + Harga Saham Sewaktu Dot Red
+        if not na(hb) and hb < 0 and (bar_index + hb >= 0)
+            int    redBarsAgo = math.abs(hb)
+            float  redPrice   = close[redBarsAgo]
+            float  redY       = targetBot + ((rsHighest - rsLowest) / rsSpan) * paneSpan
+            float  redChgPct  = (not na(redPrice) and redPrice != 0.0) ? ((close - redPrice) / redPrice) * 100.0 : na
+            string redPrcStr  = str.tostring(redPrice, format.mintick)
+            string redChgStr  = not na(redChgPct) ? " (" + (redChgPct >= 0 ? "+" : "") + str.tostring(redChgPct, "#.##") + "%)" : ""
+            string redTip     = "Dot Red — Harga: " + redPrcStr + redChgStr + "\nPuncak RS " + str.tostring(barsBack) + " Bar (" + str.tostring(redBarsAgo) + " bar lalu)"
+
+            redDotLbl := label.new(
+                 x         = bar_index + hb,
+                 y         = redY,
+                 text      = "●",
+                 xloc      = xloc.bar_index,
+                 yloc      = yloc.price,
+                 color     = color.new(color.black, 100),
+                 style     = label.style_label_center,
+                 textcolor = color.rgb(242, 54, 69),
+                 size      = getDotSize(redDotSizeOpt),
+                 tooltip   = redTip
+             )
+
+            if showRedPrice and not na(redPrice)
+                redPriceLbl := label.new(
+                     x         = bar_index + hb,
+                     y         = redY,
+                     text      = redPrcStr,
+                     xloc      = xloc.bar_index,
+                     yloc      = yloc.price,
+                     color     = color.new(color.black, 100),
+                     style     = label.style_label_down,
+                     textcolor = color.rgb(255, 128, 138),
+                     size      = size.small,
+                     tooltip   = redTip
+                 )
+
+        // 2. DOT GREEN + Opsional Harga Saham Sewaktu Dot Green
+        if not na(lb) and lb < 0 and (bar_index + lb >= 0)
+            int    grnBarsAgo = math.abs(lb)
+            float  grnPrice   = close[grnBarsAgo]
+            float  grnY       = targetBot + ((rsLowest - rsLowest) / rsSpan) * paneSpan
+            float  grnChgPct  = (not na(grnPrice) and grnPrice != 0.0) ? ((close - grnPrice) / grnPrice) * 100.0 : na
+            string grnPrcStr  = str.tostring(grnPrice, format.mintick)
+            string grnChgStr  = not na(grnChgPct) ? " (" + (grnChgPct >= 0 ? "+" : "") + str.tostring(grnChgPct, "#.##") + "%)" : ""
+            string grnTip     = "Dot Green — Harga: " + grnPrcStr + grnChgStr + "\nDasar Pantulan RS " + str.tostring(barsBack) + " Bar (" + str.tostring(grnBarsAgo) + " bar lalu)"
+
+            greenDotLbl := label.new(
+                 x         = bar_index + lb,
+                 y         = grnY,
+                 text      = "●",
+                 xloc      = xloc.bar_index,
+                 yloc      = yloc.price,
+                 color     = color.new(color.black, 100),
+                 style     = label.style_label_center,
+                 textcolor = color.rgb(76, 175, 80),
+                 size      = getDotSize(grnDotSizeOpt),
+                 tooltip   = grnTip
+             )
+
+            if showGreenPrice and not na(grnPrice)
+                greenPriceLbl := label.new(
+                     x         = bar_index + lb,
+                     y         = grnY,
+                     text      = grnPrcStr,
+                     xloc      = xloc.bar_index,
+                     yloc      = yloc.price,
+                     color     = color.new(color.black, 100),
+                     style     = label.style_label_up,
+                     textcolor = color.rgb(129, 212, 133),
+                     size      = size.small,
+                     tooltip   = grnTip
+                 )
+
+        // 3. Label Rating Sinyal di Ujung Kanan RS Line
+        if not hideRating and not na(rs)
+            float curRsY = targetBot + ((rs - rsLowest) / rsSpan) * paneSpan
+            ratingLbl := label.new(
+                 x         = bar_index,
+                 y         = curRsY,
+                 text      = "rating sinyal: " + str.tostring(rsRating),
+                 xloc      = xloc.bar_index,
+                 yloc      = yloc.price,
+                 color     = color.rgb(41, 98, 255),
+                 style     = label.style_label_left,
+                 textcolor = color.white,
+                 size      = size.normal
+             )
+
+// ============================================================================
+// ALERT CONDITIONS
+// ============================================================================
+alertcondition(bullCond, title="Bull", message="Regular Bull Div {{ticker}}")
+alertcondition(bearCond, title="Bear", message="Regular Bear Div {{ticker}}")
+alertcondition(hiddenBullCond, title="H Bull", message="Hidden Bull Div {{ticker}}")
+alertcondition(hiddenBearCond, title="H Bear", message="Hidden Bear Div {{ticker}}")
