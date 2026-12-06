@@ -56,7 +56,9 @@ MENIT_SCAN_WIB = int(os.environ.get("MENIT_SCAN_WIB", 5))
 LOOKBACK_DAYS = 30              # Cek sinyal 1 bulan terakhir (30 hari)
 LIMIT_SAHAM_SCAN = int(os.environ.get("LIMIT_SAHAM_SCAN", 0))           # 0 = Ambil seluruh saham lolos screener tanpa batas (bisa diatur misal 20, 50, atau 0 untuk semua)
 DEFAULT_WORKERS = len(TRADINGVIEW_SESSIONIDS) if TRADINGVIEW_SESSIONIDS else 5
-NUM_WORKERS = int(os.environ.get("NUM_WORKERS", DEFAULT_WORKERS))                    # Jumlah worker tab paralel (1 worker per akun untuk stabilitas maksimal)
+NUM_WORKERS = int(os.environ.get("NUM_WORKERS", DEFAULT_WORKERS))                    # Jumlah worker paralel (untuk kestabilan maksimal)
+# Mode Engine Indikator: True = Seluruh TF (1D, 1H, 45M) dihitung mandiri oleh Python (`intraday_engine.py`) tanpa buka browser TradingView
+USE_PYTHON_ENGINE_ALL_TF = os.environ.get("USE_PYTHON_ENGINE_ALL_TF", "true").strip().lower() not in ("0", "false", "no")
 
 # Timeframe yang dicek sesuai permintaan (1D, 1H, 45M)
 TIMEFRAMES = [
@@ -1225,26 +1227,28 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
     now_dt = datetime.datetime.now(WIB_TZ)
     w_tag = f"[Worker {worker_id}] " if worker_id is not None else ""
     w_key = worker_id if worker_id is not None else 0
+    full_python_mode = USE_PYTHON_ENGINE_ALL_TF or (page is None)
     nav_failed = False
     
-    # 1. Ganti simbol saham secara instan di chart TradingView
-    try:
-        await page.evaluate('''(s) => {
-            const cw = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-            if (cw) {
-                if (cw.model()?.mainSeries()?.interval?.() !== 'D') cw.setResolution('D');
-                cw.setSymbol(s);
-            }
-        }''', f"IDX:{symbol}")
-        await asyncio.sleep(0.8)
-    except Exception:
+    # 1. Ganti simbol saham secara instan di chart TradingView (hanya jika mode browser aktif)
+    if not full_python_mode:
         try:
-            chart_url = f"{CHART_LAYOUT_URL}?symbol=IDX%3A{symbol}&interval=D"
-            await page.goto(chart_url, wait_until="domcontentloaded", timeout=30000)
-            await asyncio.sleep(2.5)
-        except Exception as e:
-            print(f" {w_tag}⚠️ Kendala navigasi chart {symbol}: {e} -> Menggunakan fallback mesin Python.")
-            nav_failed = True
+            await page.evaluate('''(s) => {
+                const cw = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+                if (cw) {
+                    if (cw.model()?.mainSeries()?.interval?.() !== 'D') cw.setResolution('D');
+                    cw.setSymbol(s);
+                }
+            }''', f"IDX:{symbol}")
+            await asyncio.sleep(0.8)
+        except Exception:
+            try:
+                chart_url = f"{CHART_LAYOUT_URL}?symbol=IDX%3A{symbol}&interval=D"
+                await page.goto(chart_url, wait_until="domcontentloaded", timeout=30000)
+                await asyncio.sleep(2.5)
+            except Exception as e:
+                print(f" {w_tag}⚠️ Kendala navigasi chart {symbol}: {e} -> Menggunakan fallback mesin Python.")
+                nav_failed = True
     
     # 2. Cek setiap timeframe (D, 60, 45)
     for tf in TIMEFRAMES:
@@ -1253,7 +1257,7 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
         
         try:
             target_interval = tf['interval']
-            use_python_engine = nav_failed or (target_interval != 'D' and _TV_INTRADAY_LOCKED.get(w_key, False))
+            use_python_engine = full_python_mode or nav_failed or (target_interval != 'D' and _TV_INTRADAY_LOCKED.get(w_key, False))
             ready_check = False
 
             if not use_python_engine:
@@ -2522,276 +2526,349 @@ async def run_daily_scan(send_wa=True, realtime_mode=False, alerted_keys=None, a
         kirim_whatsapp(pesan_mulai)
         
     hasil_deteksi = []
+    total_stocks = len(stocks_to_scan)
+    actual_workers = max(1, min(NUM_WORKERS, total_stocks))
+    hw_stats = None
+    worker_mode_label = f"{actual_workers} Worker Python Engine (1D/1H/45M)"
     t_start_total = time.time()
-    live_emit("cycle_start", total=len(stocks_to_scan), realtime=bool(realtime_mode),
+    live_emit("cycle_start", total=total_stocks, realtime=bool(realtime_mode),
               screener=len(hunter_stocks), symbols=[s_.get("symbol") for s_ in stocks_to_scan])
-    async with async_playwright() as pw:
-        browser_args = [
-            "--no-sandbox",
-            "--disable-setuid-sandbox",
-            "--disable-dev-shm-usage",
-            "--disable-gpu",
-            "--js-flags=--max-old-space-size=256",
-            "--disable-extensions",
-            "--disable-background-networking",
-            "--mute-audio"
-        ]
-        browser = None
-        for launch_opt in [{}, {"channel": "chrome"}, {"channel": "msedge"}]:
-            try:
-                browser = await pw.chromium.launch(headless=True, args=browser_args, **launch_opt)
-                break
-            except Exception:
-                continue
-                
-        if not browser:
-            print("[ERROR] Tidak dapat membuka browser (Chromium/Chrome/Edge). Pastikan browser terpasang.")
-            return
-        
-        # Inisialisasi Browser Contexts terisolasi untuk tiap akun TradingView
-        contexts = []
-        if TRADINGVIEW_SESSIONIDS:
-            for acc_idx, sid in enumerate(TRADINGVIEW_SESSIONIDS, 1):
-                ctx = await browser.new_context(
-                    viewport={"width": 1600, "height": 900},
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                )
-                await ctx.add_cookies([{
-                    "name": "sessionid",
-                    "value": sid,
-                    "domain": ".tradingview.com",
-                    "path": "/"
-                }])
-                contexts.append(ctx)
-                print(f"🔑 [Akun {acc_idx}] Session Cookie TradingView ({sid[:6]}...{sid[-4:]}) berhasil dimuat.")
-        else:
-            ctx = await browser.new_context(
-                viewport={"width": 1600, "height": 900},
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            )
-            contexts.append(ctx)
-            print("[INFO] Menjalankan tanpa sessionid (indikator publik/template layout).")
-            
-        async def buat_halaman_chart(sym_target, worker_id=1):
-            ctx = contexts[(worker_id - 1) % len(contexts)]
-            chart_page = await ctx.new_page()
-            try:
-                await chart_page.route(
-                    "**/*",
-                    lambda route: route.abort() if route.request.resource_type in ["media"] or any(
-                        x in route.request.url for x in ["google-analytics", "doubleclick", "hotjar", "datadoghq"]
-                    ) else route.continue_()
-                )
-            except Exception:
-                pass
-            goto_ok = False
-            for attempt in range(2):
-                try:
-                    await chart_page.goto(f"{CHART_LAYOUT_URL}?symbol=IDX%3A{sym_target}&interval=D", wait_until="domcontentloaded", timeout=60000)
-                    goto_ok = True
-                    break
-                except Exception as e_goto:
-                    if attempt == 0:
-                        print(f"⚠️ [Worker {worker_id}] Koneksi lambat, mencoba reload chart {sym_target}...")
-                        await asyncio.sleep(2)
-                    else:
-                        print(f"⚠️ [Worker {worker_id}] Gagal memuat chart {sym_target}: {e_goto}")
-            if not goto_ok:
-                try:
-                    await chart_page.close()
-                except Exception:
-                    pass
-                return None
-            for _ in range(40):
-                await asyncio.sleep(0.5)
-                ready = await chart_page.evaluate('''() => {
-                    try {
-                        const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-                        if (!chart || !chart.model) return false;
-                        const model = chart.model();
-                        if (!model || !model.panes) return false;
-                        const allStudies = model.panes().flatMap(p => p.dataSources());
-                        const hasRally = allStudies.some(s => s.title && s.title().includes('RallyGood'));
-                        return allStudies.length >= 4 && hasRally;
-                    } catch(e) {
-                        return false;
-                    }
-                }''')
-                if ready:
-                    break
-            # Sinkronisasi status default indikator di awal
-            await chart_page.evaluate('''async () => {
-                try {
-                    const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-                    if (!chart) return;
-                    const allStudies = chart.model().panes().flatMap(p => p.dataSources());
-                    const smc = allStudies.find(s => s.title && s.title().includes('Ultimate SMC Suite'));
-                    const donalt = allStudies.find(s => s.title && s.title().includes('EMA + DonAlt Suite'));
-                    const rally = allStudies.find(s => s.title && s.title().includes('RallyGood'));
-                    const sc = allStudies.find(s => s.title && s.title().includes('Scalping vs Swing Trading'));
-                    const macd = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
-                    
-                    for (const stObj of allStudies) {
-                        const mInfo = stObj.metaInfo ? stObj.metaInfo() : null;
-                        if (!mInfo || !mInfo.pine) continue;
-                        if (stObj === donalt || stObj === rally) continue;
-                        if (stObj.properties?.().visible) stObj.properties().visible.setValue(false);
-                    }
-                    await new Promise(r => setTimeout(r, 200));
 
-                    if (donalt?.properties?.().visible) donalt.properties().visible.setValue(true);
-                    if (rally?.properties?.().visible) rally.properties().visible.setValue(true);
-                    await new Promise(r => setTimeout(r, 300));
-                } catch(e) {}
-            }''')
-            await asyncio.sleep(0.5)
-            return chart_page
-
-        # Inisialisasi antrean saham terpusat (asyncio.Queue) agar TIDAK BENTROK antar worker
+    if USE_PYTHON_ENGINE_ALL_TF:
         queue = asyncio.Queue()
         for idx, stock in enumerate(stocks_to_scan, 1):
             await queue.put((idx, stock))
-            
-        hasil_deteksi = []
+
         lock = asyncio.Lock()
-        total_stocks = len(stocks_to_scan)
-        actual_workers = max(1, min(NUM_WORKERS, total_stocks))
-        
-        print(f"\n⚡ [PARALLEL ENGINE] Menjalankan {actual_workers} worker browser paralel ({len(contexts)} akun TradingView) untuk {total_stocks} saham (Screener + Audit VIP)...\n")
+        print(f"\n⚡ [PYTHON ENGINE - ALL TF] Menjalankan {actual_workers} worker paralel (1D, 1H, 45M mandiri tanpa browser) untuk {total_stocks} saham...\n")
 
-        async def worker_loop(worker_id: int):
-            account_num = ((worker_id - 1) % len(contexts)) + 1
-            first_sym = stocks_to_scan[0]['symbol']
-            print(f"🚀 [Worker {worker_id} | Akun {account_num}] Menyiapkan tab browser TradingView ({first_sym})...")
-            page = await buat_halaman_chart(first_sym, worker_id=worker_id)
-            if not page:
-                print(f"❌ [Worker {worker_id} | Akun {account_num}] Gagal membuka tab chart. Worker berhenti.")
-                return
-            print(f"⚙️ [Worker {worker_id} | Akun {account_num}] Tab siap & indikator tersinkronisasi.")
-            
-            processed_count = 0
+        async def python_worker_loop(worker_id: int):
             MAX_RETRIES = 2
-            
-            try:
-                while not queue.empty():
+            while not queue.empty():
+                try:
+                    idx, stock = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+
+                sym = stock['symbol']
+                print(f"\n[{idx}/{total_stocks}] [Worker {worker_id} | Python Engine] Memeriksa Saham: {sym} (Rp {stock['close']:.0f} | {stock['change']:+.2f}%)")
+                t_start_saham = time.time()
+                for attempt in range(1, MAX_RETRIES + 1):
                     try:
-                        idx, stock = queue.get_nowait()
-                    except asyncio.QueueEmpty:
+                        tf_results = await scan_stock_rallygood(None, stock, worker_id=worker_id)
+                        if not tf_results:
+                            tf_results = {}
+
+                        count_green = sum(1 for tf in TIMEFRAMES if tf_results.get(tf['code'], {}).get('status', False))
+                        any_green = count_green > 0
+                        dur_saham = time.time() - t_start_saham
+
+                        async with lock:
+                            hasil_deteksi.append({
+                                "stock": stock,
+                                "timeframes": tf_results,
+                                "count_green": count_green,
+                                "has_green_dot": any_green,
+                                "order_idx": idx,
+                                "dur_sec": dur_saham
+                            })
+                            if realtime_mode and alerted_keys is not None:
+                                await asyncio.to_thread(check_and_send_instant_alert, stock, tf_results, alerted_keys, now_wib)
+                        print(f"⏱️ [{idx}/{total_stocks}] [Worker {worker_id} | Python Engine] Selesai {sym} dalam {dur_saham:.1f} detik.")
+                        live_emit("stock", worker=worker_id, idx=idx, total=total_stocks, dur=round(dur_saham, 1),
+                                  stock=live_entry(stock, tf_results))
                         break
-
-                    sym = stock['symbol']
-                    processed_count += 1
-
-                    # FITUR AUTO-PURGE RAM: Setiap 30 saham per worker, refresh tab agar RAM tetap ringan
-                    if processed_count > 1 and (processed_count - 1) % 30 == 0:
-                        print(f"\n🧹 [Worker {worker_id} | Akun {account_num} - RAM AUTO-PURGE] Mengosongkan cache grafik & me-refresh tab untuk {sym}...")
-                        try:
-                            await page.close()
-                        except Exception:
-                            pass
-                        gc.collect()
-                        new_page = await buat_halaman_chart(sym, worker_id=worker_id)
-                        if new_page:
-                            page = new_page
-                            print(f"✨ [Worker {worker_id} | Akun {account_num}] Tab segar kembali. Melanjutkan analisis {sym}...")
+                    except Exception as err_saham:
+                        if attempt < MAX_RETRIES:
+                            print(f"⚠️ [Worker {worker_id} - RETRY {attempt}/{MAX_RETRIES}] Saham {sym} terkendala: {err_saham}. Mencoba ulang...")
+                            await asyncio.sleep(1.0)
                         else:
-                            print(f"⚠️ [Worker {worker_id} | Akun {account_num}] Refresh tab gagal, mencoba buka ulang tab...")
-                            for _ in range(3):
-                                await asyncio.sleep(2)
-                                new_page = await buat_halaman_chart(sym, worker_id=worker_id)
-                                if new_page:
-                                    page = new_page
-                                    break
-
-                    print(f"\n[{idx}/{total_stocks}] [Worker {worker_id} | Akun {account_num}] Memeriksa Saham: {sym} (Rp {stock['close']:.0f} | {stock['change']:+.2f}%)")
-
-                    t_start_saham = time.time()
-                    for attempt in range(1, MAX_RETRIES + 1):
-                        try:
-                            tf_results = await scan_stock_rallygood(page, stock, worker_id=worker_id)
-                            if not tf_results:
-                                tf_results = {}
-
-                            count_green = sum(1 for tf in TIMEFRAMES if tf_results.get(tf['code'], {}).get('status', False))
-                            any_green = count_green > 0
-                            dur_saham = time.time() - t_start_saham
-
+                            print(f"❌ [Worker {worker_id} - SKIP] Saham {sym} gagal setelah {MAX_RETRIES}x: {err_saham}.")
                             async with lock:
                                 hasil_deteksi.append({
                                     "stock": stock,
-                                    "timeframes": tf_results,
-                                    "count_green": count_green,
-                                    "has_green_dot": any_green,
+                                    "timeframes": {},
+                                    "has_green_dot": False,
                                     "order_idx": idx,
-                                    "dur_sec": dur_saham
+                                    "dur_sec": time.time() - t_start_saham
                                 })
-                                if realtime_mode and alerted_keys is not None:
-                                    await asyncio.to_thread(check_and_send_instant_alert, stock, tf_results, alerted_keys, now_wib)
-                            print(f"⏱️ [{idx}/{total_stocks}] [Worker {worker_id} | Akun {account_num}] Selesai {sym} dalam {dur_saham:.1f} detik.")
-                            live_emit("stock", worker=worker_id, idx=idx, total=total_stocks, dur=round(dur_saham, 1),
-                                      stock=live_entry(stock, tf_results))
-                            break
-                        except Exception as err_saham:
-                            if attempt < MAX_RETRIES:
-                                print(f"⚠️ [Worker {worker_id} | Akun {account_num} - RETRY {attempt}/{MAX_RETRIES}] Saham {sym} terkendala: {err_saham}. Merefresh tab...")
-                                try:
-                                    if page.is_closed():
-                                        page = await buat_halaman_chart(sym, worker_id=worker_id)
-                                    else:
-                                        await page.goto(f"{CHART_LAYOUT_URL}?symbol=IDX%3A{sym}&interval=D", wait_until="domcontentloaded", timeout=45000)
-                                    await asyncio.sleep(2.0)
-                                except Exception as rec_err:
-                                    print(f"⚠️ [Worker {worker_id} | Akun {account_num}] Gagal memulihkan tab: {rec_err}")
-                            else:
-                                print(f"❌ [Worker {worker_id} | Akun {account_num} - SKIP] Saham {sym} sudah dicoba {MAX_RETRIES}x namun tetap gagal: {err_saham}. Melanjutkan antrean...")
-                                async with lock:
-                                    hasil_deteksi.append({
-                                        "stock": stock,
-                                        "timeframes": {},
-                                        "has_green_dot": False,
-                                        "order_idx": idx,
-                                        "dur_sec": time.time() - t_start_saham
-                                    })
-            finally:
-                try:
-                    if not page.is_closed():
-                        await page.evaluate('''async () => {
-                            const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-                            if (!chart) return;
-                            const allStudies = chart.model().panes().flatMap(p => p.dataSources());
-                            const smc = allStudies.find(s => s.title && s.title().includes('Ultimate SMC Suite'));
-                            const donalt = allStudies.find(s => s.title && s.title().includes('EMA + DonAlt Suite'));
-                            const rally = allStudies.find(s => s.title && s.title().includes('RallyGood'));
-                            const sc = allStudies.find(s => s.title && s.title().includes('Scalping vs Swing Trading'));
-                            const macd = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
 
-                            if (smc?.properties?.().visible) smc.properties().visible.setValue(false);
-                            if (sc?.properties?.().visible) sc.properties().visible.setValue(false);
-                            if (macd?.properties?.().visible) macd.properties().visible.setValue(false);
-                            await new Promise(r => setTimeout(r, 200));
-                            if (donalt?.properties?.().visible) donalt.properties().visible.setValue(true);
-                            if (rally?.properties?.().visible) rally.properties().visible.setValue(true);
-                        }''')
-                        await page.close()
-                except Exception:
-                    pass
-
-        # Aktifkan pelacak penggunaan RAM & CPU secara real-time
         hw_mon = HardwareMonitor()
         hw_task = asyncio.create_task(hw_mon.run())
-
-        # Jalankan worker secara bertahap (staggered start 2 detik agar tidak rebutan inisialisasi)
-        tasks = []
-        for w_id in range(1, actual_workers + 1):
-            tasks.append(asyncio.create_task(worker_loop(w_id)))
-            if w_id < actual_workers:
-                await asyncio.sleep(2.0)
-
+        tasks = [asyncio.create_task(python_worker_loop(w_id)) for w_id in range(1, actual_workers + 1)]
         await asyncio.gather(*tasks)
         live_emit("cycle_done", count=len(hasil_deteksi), secs=round(time.time() - t_start_total, 1))
         hw_stats = hw_mon.stop()
         hw_task.cancel()
-        await browser.close()
+    else:
+        async with async_playwright() as pw:
+            browser_args = [
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--js-flags=--max-old-space-size=256",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--mute-audio"
+            ]
+            browser = None
+            for launch_opt in [{}, {"channel": "chrome"}, {"channel": "msedge"}]:
+                try:
+                    browser = await pw.chromium.launch(headless=True, args=browser_args, **launch_opt)
+                    break
+                except Exception:
+                    continue
+                
+            if not browser:
+                print("[ERROR] Tidak dapat membuka browser (Chromium/Chrome/Edge). Pastikan browser terpasang.")
+                return
+        
+            # Inisialisasi Browser Contexts terisolasi untuk tiap akun TradingView
+            contexts = []
+            if TRADINGVIEW_SESSIONIDS:
+                for acc_idx, sid in enumerate(TRADINGVIEW_SESSIONIDS, 1):
+                    ctx = await browser.new_context(
+                        viewport={"width": 1600, "height": 900},
+                        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    )
+                    await ctx.add_cookies([{
+                        "name": "sessionid",
+                        "value": sid,
+                        "domain": ".tradingview.com",
+                        "path": "/"
+                    }])
+                    contexts.append(ctx)
+                    print(f"🔑 [Akun {acc_idx}] Session Cookie TradingView ({sid[:6]}...{sid[-4:]}) berhasil dimuat.")
+            else:
+                ctx = await browser.new_context(
+                    viewport={"width": 1600, "height": 900},
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                )
+                contexts.append(ctx)
+                print("[INFO] Menjalankan tanpa sessionid (indikator publik/template layout).")
+            
+            async def buat_halaman_chart(sym_target, worker_id=1):
+                ctx = contexts[(worker_id - 1) % len(contexts)]
+                chart_page = await ctx.new_page()
+                try:
+                    await chart_page.route(
+                        "**/*",
+                        lambda route: route.abort() if route.request.resource_type in ["media"] or any(
+                            x in route.request.url for x in ["google-analytics", "doubleclick", "hotjar", "datadoghq"]
+                        ) else route.continue_()
+                    )
+                except Exception:
+                    pass
+                goto_ok = False
+                for attempt in range(2):
+                    try:
+                        await chart_page.goto(f"{CHART_LAYOUT_URL}?symbol=IDX%3A{sym_target}&interval=D", wait_until="domcontentloaded", timeout=60000)
+                        goto_ok = True
+                        break
+                    except Exception as e_goto:
+                        if attempt == 0:
+                            print(f"⚠️ [Worker {worker_id}] Koneksi lambat, mencoba reload chart {sym_target}...")
+                            await asyncio.sleep(2)
+                        else:
+                            print(f"⚠️ [Worker {worker_id}] Gagal memuat chart {sym_target}: {e_goto}")
+                if not goto_ok:
+                    try:
+                        await chart_page.close()
+                    except Exception:
+                        pass
+                    return None
+                for _ in range(40):
+                    await asyncio.sleep(0.5)
+                    ready = await chart_page.evaluate('''() => {
+                        try {
+                            const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+                            if (!chart || !chart.model) return false;
+                            const model = chart.model();
+                            if (!model || !model.panes) return false;
+                            const allStudies = model.panes().flatMap(p => p.dataSources());
+                            const hasRally = allStudies.some(s => s.title && s.title().includes('RallyGood'));
+                            return allStudies.length >= 4 && hasRally;
+                        } catch(e) {
+                            return false;
+                        }
+                    }''')
+                    if ready:
+                        break
+                # Sinkronisasi status default indikator di awal
+                await chart_page.evaluate('''async () => {
+                    try {
+                        const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+                        if (!chart) return;
+                        const allStudies = chart.model().panes().flatMap(p => p.dataSources());
+                        const smc = allStudies.find(s => s.title && s.title().includes('Ultimate SMC Suite'));
+                        const donalt = allStudies.find(s => s.title && s.title().includes('EMA + DonAlt Suite'));
+                        const rally = allStudies.find(s => s.title && s.title().includes('RallyGood'));
+                        const sc = allStudies.find(s => s.title && s.title().includes('Scalping vs Swing Trading'));
+                        const macd = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
+                    
+                        for (const stObj of allStudies) {
+                            const mInfo = stObj.metaInfo ? stObj.metaInfo() : null;
+                            if (!mInfo || !mInfo.pine) continue;
+                            if (stObj === donalt || stObj === rally) continue;
+                            if (stObj.properties?.().visible) stObj.properties().visible.setValue(false);
+                        }
+                        await new Promise(r => setTimeout(r, 200));
+
+                        if (donalt?.properties?.().visible) donalt.properties().visible.setValue(true);
+                        if (rally?.properties?.().visible) rally.properties().visible.setValue(true);
+                        await new Promise(r => setTimeout(r, 300));
+                    } catch(e) {}
+                }''')
+                await asyncio.sleep(0.5)
+                return chart_page
+
+            # Inisialisasi antrean saham terpusat (asyncio.Queue) agar TIDAK BENTROK antar worker
+            queue = asyncio.Queue()
+            for idx, stock in enumerate(stocks_to_scan, 1):
+                await queue.put((idx, stock))
+            
+            hasil_deteksi = []
+            lock = asyncio.Lock()
+            total_stocks = len(stocks_to_scan)
+            actual_workers = max(1, min(NUM_WORKERS, total_stocks))
+        
+            print(f"\n⚡ [PARALLEL ENGINE] Menjalankan {actual_workers} worker browser paralel ({len(contexts)} akun TradingView) untuk {total_stocks} saham (Screener + Audit VIP)...\n")
+
+            async def worker_loop(worker_id: int):
+                account_num = ((worker_id - 1) % len(contexts)) + 1
+                first_sym = stocks_to_scan[0]['symbol']
+                print(f"🚀 [Worker {worker_id} | Akun {account_num}] Menyiapkan tab browser TradingView ({first_sym})...")
+                page = await buat_halaman_chart(first_sym, worker_id=worker_id)
+                if not page:
+                    print(f"❌ [Worker {worker_id} | Akun {account_num}] Gagal membuka tab chart. Worker berhenti.")
+                    return
+                print(f"⚙️ [Worker {worker_id} | Akun {account_num}] Tab siap & indikator tersinkronisasi.")
+            
+                processed_count = 0
+                MAX_RETRIES = 2
+            
+                try:
+                    while not queue.empty():
+                        try:
+                            idx, stock = queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+
+                        sym = stock['symbol']
+                        processed_count += 1
+
+                        # FITUR AUTO-PURGE RAM: Setiap 30 saham per worker, refresh tab agar RAM tetap ringan
+                        if processed_count > 1 and (processed_count - 1) % 30 == 0:
+                            print(f"\n🧹 [Worker {worker_id} | Akun {account_num} - RAM AUTO-PURGE] Mengosongkan cache grafik & me-refresh tab untuk {sym}...")
+                            try:
+                                await page.close()
+                            except Exception:
+                                pass
+                            gc.collect()
+                            new_page = await buat_halaman_chart(sym, worker_id=worker_id)
+                            if new_page:
+                                page = new_page
+                                print(f"✨ [Worker {worker_id} | Akun {account_num}] Tab segar kembali. Melanjutkan analisis {sym}...")
+                            else:
+                                print(f"⚠️ [Worker {worker_id} | Akun {account_num}] Refresh tab gagal, mencoba buka ulang tab...")
+                                for _ in range(3):
+                                    await asyncio.sleep(2)
+                                    new_page = await buat_halaman_chart(sym, worker_id=worker_id)
+                                    if new_page:
+                                        page = new_page
+                                        break
+
+                        print(f"\n[{idx}/{total_stocks}] [Worker {worker_id} | Akun {account_num}] Memeriksa Saham: {sym} (Rp {stock['close']:.0f} | {stock['change']:+.2f}%)")
+
+                        t_start_saham = time.time()
+                        for attempt in range(1, MAX_RETRIES + 1):
+                            try:
+                                tf_results = await scan_stock_rallygood(page, stock, worker_id=worker_id)
+                                if not tf_results:
+                                    tf_results = {}
+
+                                count_green = sum(1 for tf in TIMEFRAMES if tf_results.get(tf['code'], {}).get('status', False))
+                                any_green = count_green > 0
+                                dur_saham = time.time() - t_start_saham
+
+                                async with lock:
+                                    hasil_deteksi.append({
+                                        "stock": stock,
+                                        "timeframes": tf_results,
+                                        "count_green": count_green,
+                                        "has_green_dot": any_green,
+                                        "order_idx": idx,
+                                        "dur_sec": dur_saham
+                                    })
+                                    if realtime_mode and alerted_keys is not None:
+                                        await asyncio.to_thread(check_and_send_instant_alert, stock, tf_results, alerted_keys, now_wib)
+                                print(f"⏱️ [{idx}/{total_stocks}] [Worker {worker_id} | Akun {account_num}] Selesai {sym} dalam {dur_saham:.1f} detik.")
+                                live_emit("stock", worker=worker_id, idx=idx, total=total_stocks, dur=round(dur_saham, 1),
+                                          stock=live_entry(stock, tf_results))
+                                break
+                            except Exception as err_saham:
+                                if attempt < MAX_RETRIES:
+                                    print(f"⚠️ [Worker {worker_id} | Akun {account_num} - RETRY {attempt}/{MAX_RETRIES}] Saham {sym} terkendala: {err_saham}. Merefresh tab...")
+                                    try:
+                                        if page.is_closed():
+                                            page = await buat_halaman_chart(sym, worker_id=worker_id)
+                                        else:
+                                            await page.goto(f"{CHART_LAYOUT_URL}?symbol=IDX%3A{sym}&interval=D", wait_until="domcontentloaded", timeout=45000)
+                                        await asyncio.sleep(2.0)
+                                    except Exception as rec_err:
+                                        print(f"⚠️ [Worker {worker_id} | Akun {account_num}] Gagal memulihkan tab: {rec_err}")
+                                else:
+                                    print(f"❌ [Worker {worker_id} | Akun {account_num} - SKIP] Saham {sym} sudah dicoba {MAX_RETRIES}x namun tetap gagal: {err_saham}. Melanjutkan antrean...")
+                                    async with lock:
+                                        hasil_deteksi.append({
+                                            "stock": stock,
+                                            "timeframes": {},
+                                            "has_green_dot": False,
+                                            "order_idx": idx,
+                                            "dur_sec": time.time() - t_start_saham
+                                        })
+                finally:
+                    try:
+                        if not page.is_closed():
+                            await page.evaluate('''async () => {
+                                const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+                                if (!chart) return;
+                                const allStudies = chart.model().panes().flatMap(p => p.dataSources());
+                                const smc = allStudies.find(s => s.title && s.title().includes('Ultimate SMC Suite'));
+                                const donalt = allStudies.find(s => s.title && s.title().includes('EMA + DonAlt Suite'));
+                                const rally = allStudies.find(s => s.title && s.title().includes('RallyGood'));
+                                const sc = allStudies.find(s => s.title && s.title().includes('Scalping vs Swing Trading'));
+                                const macd = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
+
+                                if (smc?.properties?.().visible) smc.properties().visible.setValue(false);
+                                if (sc?.properties?.().visible) sc.properties().visible.setValue(false);
+                                if (macd?.properties?.().visible) macd.properties().visible.setValue(false);
+                                await new Promise(r => setTimeout(r, 200));
+                                if (donalt?.properties?.().visible) donalt.properties().visible.setValue(true);
+                                if (rally?.properties?.().visible) rally.properties().visible.setValue(true);
+                            }''')
+                            await page.close()
+                    except Exception:
+                        pass
+
+            # Aktifkan pelacak penggunaan RAM & CPU secara real-time
+            hw_mon = HardwareMonitor()
+            hw_task = asyncio.create_task(hw_mon.run())
+
+            # Jalankan worker secara bertahap (staggered start 2 detik agar tidak rebutan inisialisasi)
+            tasks = []
+            for w_id in range(1, actual_workers + 1):
+                tasks.append(asyncio.create_task(worker_loop(w_id)))
+                if w_id < actual_workers:
+                    await asyncio.sleep(2.0)
+
+            await asyncio.gather(*tasks)
+            live_emit("cycle_done", count=len(hasil_deteksi), secs=round(time.time() - t_start_total, 1))
+            hw_stats = hw_mon.stop()
+            hw_task.cancel()
+            worker_mode_label = f"{actual_workers} Worker Tab Browser ({len(contexts)} Akun)"
+            await browser.close()
 
     t_end_total = time.time()
     total_dur_sec = t_end_total - t_start_total
@@ -2804,7 +2881,7 @@ async def run_daily_scan(send_wa=True, realtime_mode=False, alerted_keys=None, a
     print(f"⚡ BENCHMARK KECEPATAN & KONSUMSI HARDWARE ({actual_workers} WORKER PARALEL)")
     print(f"⏱️ Total Waktu Pemindaian : {dur_str} ({total_dur_sec:.1f} detik)")
     print(f"📊 Saham Berhasil Discan  : {total_stocks} Saham")
-    print(f"🤖 Worker Aktif           : {actual_workers} Worker Tab Browser ({len(contexts)} Akun)")
+    print(f"🤖 Worker Aktif           : {worker_mode_label}")
     print(f"⚡ Kecepatan Rata-Rata    : {avg_per_saham:.1f} detik / saham")
     if hw_stats:
         print(f"💻 Spesifikasi CPU        : {hw_stats['total_cores']} Cores/Threads ({hw_stats['physical_cores']} Core Fisik)")

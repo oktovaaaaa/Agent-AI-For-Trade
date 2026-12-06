@@ -113,7 +113,7 @@ DA_GRP_TRN = "2. DonAlt Toolkit: TrendLine"
 da_allow = last_bar_index - bar_index < 400
 
 // 2A. DYNAMIC LEVELS
-da_display_lvl = input.bool(true, 'Display Levels', group = DA_GRP_LVL, inline = 'da1')
+da_display_lvl = input.bool(false, 'Display Levels', group = DA_GRP_LVL, inline = 'da1')
 da_lvl_length  = input.int(20, 'Period', group = DA_GRP_LVL, inline = 'da1')
 da_lvl_style1  = input.string('Solid', 'Style', options = ['Solid', 'Dashed'], group = DA_GRP_LVL, inline = 'da1')
 da_filter      = 20.0
@@ -262,9 +262,9 @@ if da_display_ob and da_allow
 
 // 2C. DONALT AUTO TRENDLINES
 da_display_tren = input.bool(true, 'Display TrendLines', group = DA_GRP_TRN, inline = 'da3')
-da_trend_period = input.int(10, 'Period', group = DA_GRP_TRN, inline = 'da3')
+da_trend_period = input.int(5, 'Period', group = DA_GRP_TRN, inline = 'da3')
 da_trend_style2 = input.string('Solid', 'Style', options = ['Solid', 'Dashed'], group = DA_GRP_TRN, inline = 'da3')
-da_trend_extend = input.int(10, 'Extend', group = DA_GRP_TRN, inline = 'da3')
+da_trend_extend = input.int(25, 'Extend', group = DA_GRP_TRN, inline = 'da3')
 
 da_linecol1 = input.color(#1bd663, 'Bullish Line Color', group = DA_GRP_TRN, inline = 'da4')
 da_linecol2 = input.color(#d61b7f, 'Bearish Line Color', group = DA_GRP_TRN, inline = 'da4')
@@ -399,7 +399,7 @@ DOTTED                          = '····'
 
 modeInput                       = input.string( HISTORICAL, 'Mode',                     group = SMART_GROUP, options = [HISTORICAL, PRESENT])
 styleInput                      = input.string( COLORED,    'Style',                    group = SMART_GROUP, options = [COLORED, MONOCHROME])
-showTrendInput                  = input(        false,      'Color Candles',            group = SMART_GROUP)
+showTrendInput                  = input(        true,       'Color Candles',            group = SMART_GROUP)
 
 showInternalsInput              = input(        true,       'Show Internal Structure',  group = INTERNAL_GROUP)
 showInternalBullInput           = input.string( ALL,        'Bullish Structure',        group = INTERNAL_GROUP, inline = 'ibull', options = [ALL,BOS,CHOCH])
@@ -415,7 +415,7 @@ swingBullColorInput             = input(        GREEN,      '',                 
 showSwingBearInput              = input.string( ALL,        'Bearish Structure',        group = SWING_GROUP,    inline = 'bear',    options = [ALL,BOS,CHOCH])
 swingBearColorInput             = input(        RED,        '',                         group = SWING_GROUP,    inline = 'bear')
 swingStructureSize              = input.string( SMALL,      'Swing Label Size',         group = SWING_GROUP,    options = [TINY,SMALL,NORMAL])
-showSwingsInput                 = input(        false,      'Show Swings Points',       group = SWING_GROUP,    inline = 'swings')
+showSwingsInput                 = input(        true,       'Show Swings Points',       group = SWING_GROUP,    inline = 'swings')
 swingsLengthInput               = input.int(    50,         '',                         group = SWING_GROUP,    minval = 10, inline = 'swings')
 showHighLowSwingsInput          = input(        true,       'Show Strong/Weak High/Low',group = SWING_GROUP)
 
@@ -435,7 +435,7 @@ equalHighsLowsLengthInput       = input.int(    3,          'Bars Confirmation',
 equalHighsLowsThresholdInput    = input.float(  0.1,        'Threshold',                group = EQUAL_GROUP,    minval = 0, maxval = 0.5, step = 0.1)
 equalHighsLowsSizeInput         = input.string( TINY,       'Label Size',               group = EQUAL_GROUP,    options = [TINY,SMALL,NORMAL])
 
-showFairValueGapsInput          = input(        false,      'Fair Value Gaps',          group = GAPS_GROUP)
+showFairValueGapsInput          = input(        true,       'Fair Value Gaps',          group = GAPS_GROUP)
 fairValueGapsThresholdInput     = input(        true,       'Auto Threshold',           group = GAPS_GROUP)
 fairValueGapsTimeframeInput     = input.timeframe('',       'Timeframe',                group = GAPS_GROUP)
 fairValueGapsBullColorInput     = input.color(color.new(#00ff68, 70), 'Bullish FVG' , group = GAPS_GROUP)
