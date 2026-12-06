@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 import pytz
 from tv_screener import Query, Column
+from intraday_engine import evaluate_symbol_timeframe
 from playwright.async_api import async_playwright
 try:  # live feed ke kantor 3D Aranter (tidak aktif tanpa LIVE_PUSH_URL & LIVE_TOKEN)
     from live_feed import emit as live_emit, flush as live_flush, stock_entry as live_entry
@@ -1210,19 +1211,31 @@ def get_hunter_stocks():
 # ============================================================================
 # TAHAP 3: BROWSER OTOMATIS MEMERIKSA CHART & MENGAMBIL TANGGAL ASLI
 # ============================================================================
+_TV_INTRADAY_LOCKED = {}
+
 async def scan_stock_rallygood(page, stock_info, worker_id=None):
     """
     Membuka chart TradingView untuk saham tertentu secara instan (setSymbol & setResolution),
-    mendeteksi Dot Green, dan mengekstrak tanggal & jam persis kemunculannya langsung dari TradingView.
+    mendeteksi Dot Green, dan mengekstrak tanggal & jam persis kemunculannya.
+    Jika akun TradingView Basic mengunci timeframe intraday IDX (60/45), otomatis beralih
+    ke mesin kalkulasi Python mandiri (`intraday_engine.py`) agar tidak pernah terjadi fake 3-Dot.
     """
     symbol = stock_info['symbol']
     results = {}
     now_dt = datetime.datetime.now(WIB_TZ)
     w_tag = f"[Worker {worker_id}] " if worker_id is not None else ""
+    w_key = worker_id if worker_id is not None else 0
+    nav_failed = False
     
     # 1. Ganti simbol saham secara instan di chart TradingView
     try:
-        await page.evaluate('(s) => window._exposed_chartWidgetCollection?.activeChartWidget?.value()?.setSymbol(s)', f"IDX:{symbol}")
+        await page.evaluate('''(s) => {
+            const cw = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+            if (cw) {
+                if (cw.model()?.mainSeries()?.interval?.() !== 'D') cw.setResolution('D');
+                cw.setSymbol(s);
+            }
+        }''', f"IDX:{symbol}")
         await asyncio.sleep(0.8)
     except Exception:
         try:
@@ -1230,8 +1243,8 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
             await page.goto(chart_url, wait_until="domcontentloaded", timeout=30000)
             await asyncio.sleep(2.5)
         except Exception as e:
-            print(f" {w_tag}⚠️ Kendala navigasi chart {symbol}: {e}")
-            return results
+            print(f" {w_tag}⚠️ Kendala navigasi chart {symbol}: {e} -> Menggunakan fallback mesin Python.")
+            nav_failed = True
     
     # 2. Cek setiap timeframe (D, 60, 45)
     for tf in TIMEFRAMES:
@@ -1239,53 +1252,66 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
         tf_name = tf['name']
         
         try:
-            # Ganti resolusi / timeframe secara instan tanpa reload penuh
             target_interval = tf['interval']
-            await page.evaluate('(r) => window._exposed_chartWidgetCollection?.activeChartWidget?.value()?.setResolution(r)', target_interval)
-            
-            # Pastikan model chart benar-benar sudah beralih ke resolusi target dan selesai loading bar
-            for _ in range(25):
-                ready_check = await page.evaluate('''(targetRes) => {
+            use_python_engine = nav_failed or (target_interval != 'D' and _TV_INTRADAY_LOCKED.get(w_key, False))
+            ready_check = False
+
+            if not use_python_engine:
+                # Ganti resolusi / timeframe secara instan tanpa reload penuh
+                await page.evaluate('(r) => window._exposed_chartWidgetCollection?.activeChartWidget?.value()?.setResolution(r)', target_interval)
+                
+                # Pastikan model chart benar-benar sudah beralih ke resolusi target dan selesai loading bar
+                max_polls = 25 if target_interval == 'D' else 12
+                for _ in range(max_polls):
+                    ready_check = await page.evaluate('''(targetRes) => {
+                        try {
+                            const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
+                            if (!chart || !chart.model) return false;
+                            const ms = chart.model().mainSeries();
+                            if (!ms) return false;
+                            
+                            // 1. Verifikasi resolusi aktif chart saat ini benar-benar sesuai targetRes (WAJIB!)
+                            const curRes = ms.interval ? ms.interval() : (chart.resolution ? chart.resolution() : null);
+                            if (!curRes || curRes !== targetRes) return false;
+                            
+                            // 2. Verifikasi main series tidak sedang loading bar baru
+                            if (ms.status && typeof ms.status === 'function' && ms.status() === 2) return false;
+                            
+                            // 3. Verifikasi ketersediaan data bar
+                            const bars = ms.bars ? ms.bars() : null;
+                            if (!bars || (!bars.last && !bars.valueAt)) return false;
+                            
+                            // 4. Pastikan indikator RallyGood siap
+                            const allStudies = chart.model().panes().flatMap(p => p.dataSources());
+                            return allStudies.some(s => s.title && s.title().includes('RallyGood'));
+                        } catch(e) { return false; }
+                    }''', target_interval)
+                    if ready_check:
+                        break
+                    await asyncio.sleep(0.25)
+
+                if not ready_check:
+                    if target_interval != 'D':
+                        _TV_INTRADAY_LOCKED[w_key] = True
+                        print(f" {w_tag}⚡ Timeframe {tf_name} dikunci TradingView Basic -> Beralih otomatis ke Intraday Engine Python (1H & 45M).")
+                        try:
+                            await page.keyboard.press("Escape")
+                        except Exception:
+                            pass
+                    use_python_engine = True
+
+            async def _extract_tv_chart_data():
+                return await page.evaluate('''async () => {
                     try {
                         const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-                        if (!chart || !chart.model) return false;
-                        const ms = chart.model().mainSeries();
-                        if (!ms) return false;
-                        
-                        // 1. Verifikasi resolusi aktif chart saat ini benar-benar sesuai targetRes
-                        const curRes = chart.resolution ? chart.resolution() : (ms.interval ? ms.interval() : null);
-                        if (curRes && curRes !== targetRes) return false;
-                        
-                        // 2. Verifikasi main series tidak sedang loading bar baru
-                        if (ms.status && typeof ms.status === 'function' && ms.status() === 2) return false;
-                        
-                        // 3. Verifikasi ketersediaan data bar
-                        const bars = ms.bars ? ms.bars() : null;
-                        if (!bars || (!bars.last && !bars.valueAt)) return false;
-                        
-                        // 4. Pastikan indikator RallyGood siap
-                        const allStudies = chart.model().panes().flatMap(p => p.dataSources());
-                        return allStudies.some(s => s.title && s.title().includes('RallyGood'));
-                    } catch(e) { return false; }
-                }''', target_interval)
-                if ready_check:
-                    break
-                await asyncio.sleep(0.25)
-            
-            # Ambil data Dot Green (RallyGood), Golden/Death (DonAlt), Supply/Demand (SMC),
-            # BUY/SELL/Trend (Scalping vs Swing Trading), dan Bull/Bear (MACD Divergences)
-            # dengan teknik Dynamic Swapping berurutan agar tidak pernah melebihi batas 2 indikator TradingView gratis.
-            eval_data = await page.evaluate('''async () => {
-                try {
-                    const chart = window._exposed_chartWidgetCollection?.activeChartWidget?.value();
-                    if (!chart) return { dots: [], donalt: { golden: [], death: [] }, smc: null, scalping: { buy: [], sell: [], trend: null }, macd: { bull: [], bear: [] }, currentClose: null, bars: [] };
-                    const model = chart.model();
-                    const ts = model.timeScale();
-                    const ms = model.mainSeries();
-                    const barsObj = ms && ms.bars ? ms.bars() : null;
-                    const lastIdx = barsObj && barsObj.lastIndex ? barsObj.lastIndex() : (barsObj && barsObj.last ? barsObj.last().index : 0);
-                    const lastBar = barsObj && barsObj.last ? barsObj.last() : null;
-                    const currentClose = lastBar && lastBar.value ? lastBar.value[4] : null;
+                        if (!chart) return { dots: [], donalt: { golden: [], death: [] }, smc: null, scalping: { buy: [], sell: [], trend: null }, macd: { bull: [], bear: [] }, currentClose: null, bars: [] };
+                        const model = chart.model();
+                        const ts = model.timeScale();
+                        const ms = model.mainSeries();
+                        const barsObj = ms && ms.bars ? ms.bars() : null;
+                        const lastIdx = barsObj && barsObj.lastIndex ? barsObj.lastIndex() : (barsObj && barsObj.last ? barsObj.last().index : 0);
+                        const lastBar = barsObj && barsObj.last ? barsObj.last() : null;
+                        const currentClose = lastBar && lastBar.value ? lastBar.value[4] : null;
 
                     // Bar historis untuk fallback kalkulasi SMC jika diperlukan
                     const recentBars = [];
@@ -1304,11 +1330,17 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
                     const macdStudy = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
 
                     // FASE 0: Keamanan awal - pastikan hanya EMA + DonAlt & RallyGood yang aktif (Maksimal 2 Indikator)
-                    // Matikan dulu indikator sekunder sebelum menyalakan indikator utama agar TradingView tidak menolak batas 2 indikator
+                    // Matikan dulu seluruh indikator Pine sekunder (termasuk indikator tambahan di layout) agar tidak melebihi kuota 2 indikator
                     let needWait = false;
-                    if (smcStudy?.properties?.().visible?.value()) { smcStudy.properties().visible.setValue(false); needWait = true; }
-                    if (scStudy?.properties?.().visible?.value()) { scStudy.properties().visible.setValue(false); needWait = true; }
-                    if (macdStudy?.properties?.().visible?.value()) { macdStudy.properties().visible.setValue(false); needWait = true; }
+                    for (const stObj of allStudies) {
+                        const mInfo = stObj.metaInfo ? stObj.metaInfo() : null;
+                        if (!mInfo || !mInfo.pine) continue;
+                        if (stObj === donaltStudy || stObj === rallyStudy) continue;
+                        if (stObj.properties?.().visible?.value()) {
+                            stObj.properties().visible.setValue(false);
+                            needWait = true;
+                        }
+                    }
                     if (needWait) await new Promise(r => setTimeout(r, 150));
 
                     if (donaltStudy?.properties?.().visible && !donaltStudy.properties().visible.value()) {
@@ -1603,7 +1635,14 @@ async def scan_stock_rallygood(page, stock_info, worker_id=None):
                 } catch(e) {
                     return { dots: [], redDots: [], donalt: { golden: [], death: [] }, smc: null, scalping: { buy: [], sell: [], trend: null }, macd: { bull: [], bear: [] }, currentClose: null, bars: [], error: String(e) };
                 }
-            }''')
+                }''')
+
+            if use_python_engine:
+                eval_data = await asyncio.to_thread(evaluate_symbol_timeframe, symbol, tf_code)
+            else:
+                eval_data = await _extract_tv_chart_data()
+                if eval_data.get('currentClose') is None and not eval_data.get('dots'):
+                    eval_data = await asyncio.to_thread(evaluate_symbol_timeframe, symbol, tf_code)
             
             dot_data = eval_data.get('dots', [])
             red_data = eval_data.get('redDots', [])
@@ -2592,9 +2631,12 @@ async def run_daily_scan(send_wa=True, realtime_mode=False, alerted_keys=None, a
                     const sc = allStudies.find(s => s.title && s.title().includes('Scalping vs Swing Trading'));
                     const macd = allStudies.find(s => s.title && s.title().includes('MACD Divergences'));
                     
-                    if (smc?.properties?.().visible) smc.properties().visible.setValue(false);
-                    if (sc?.properties?.().visible) sc.properties().visible.setValue(false);
-                    if (macd?.properties?.().visible) macd.properties().visible.setValue(false);
+                    for (const stObj of allStudies) {
+                        const mInfo = stObj.metaInfo ? stObj.metaInfo() : null;
+                        if (!mInfo || !mInfo.pine) continue;
+                        if (stObj === donalt || stObj === rally) continue;
+                        if (stObj.properties?.().visible) stObj.properties().visible.setValue(false);
+                    }
                     await new Promise(r => setTimeout(r, 200));
 
                     if (donalt?.properties?.().visible) donalt.properties().visible.setValue(true);
