@@ -81,6 +81,13 @@ function segments(m) {
   return `<span class="seg" role="img" aria-label="${m.active} dari 5 sinyal aktif. ${label}" title="${dates}">${m.states.map(v => `<i class="${STATE_CLASS[v]}"></i>`).join("")}</span>`;
 }
 
+// Tiga titik Rally Good, urut 1D, 1H, 45M. Titik penuh = menyala, lingkaran kosong = belum.
+function rallyDots(m) {
+  const missing = m.labels.filter((_, k) => m.cells[0][k] !== ON);
+  const label = `${m.green} Rally Good${missing.length ? `, belum menyala di ${missing.join(" dan ")}` : `, menyala di ${m.labels.join(", ")}`}`;
+  return `<span class="dots" role="img" aria-label="${label}" title="${label}">${m.cells[0].map(v => `<i class="${v === ON ? "on" : ""}"></i>`).join("")}</span>`;
+}
+
 function rangeBar(m) {
   if (m.position == null) return `<span class="mu">Belum ada data</span>`;
   const p = (Math.max(-0.12, Math.min(1.12, m.position)) + 0.12) / 1.24 * 100;
@@ -100,8 +107,9 @@ function lostText(m) {
 // ---------------------------------------------------------------------------
 
 const COL = {
-  signal: { key: "signal", label: "Sinyal aktif", left: 1, html: r => segments(r.m), sort: r => r.m.active * 10 + r.m.green + r.m.change / 1000 },
+  signal: { key: "signal", label: "Sinyal aktif", left: 1, html: r => segments(r.m), sort: r => r.m.green * 100 + r.m.active * 10 + r.m.change / 1000 },
   code: { key: "code", label: "Kode", left: 1, asc: 1, html: r => `<button class="code" type="button">${esc(r.symbol)}</button>`, sort: r => r.symbol },
+  rally: { key: "rally", label: "Rally Good", left: 1, html: r => rallyDots(r.m), sort: r => r.m.green * 100 + r.m.active * 10 + r.m.change / 1000 },
   score: { key: "score", label: "Skor", html: r => r.score, sort: r => r.score },
   price: { key: "price", label: "Harga", html: r => num(r.m.close), sort: r => r.m.close },
   change: { key: "change", label: "Hari ini", html: r => `<span class="${tone(r.m.change)}">${pct(r.m.change)}</span>`, sort: r => r.m.change },
@@ -134,7 +142,7 @@ const row = (stock, extra = {}) => ({ symbol: stock.symbol, m: toModel(stock), .
 
 const PAGES = {
   "screener": {
-    cols: [COL.signal, COL.code, COL.price, COL.change, COL.range, COL.breakout, COL.volume],
+    cols: [COL.signal, COL.code, COL.rally, COL.price, COL.change, COL.range, COL.breakout, COL.volume],
     filters: SIGNAL_FILTERS,
     sort: "signal",
     rows: () => (appData.daily_scans[state.date]?.stocks || []).map(s => row(s)),
@@ -228,28 +236,42 @@ function sortSelect(page) {
   return `<label class="ss">Urutkan<select id="sortSelect">${page.cols.map(c => `<option value="${c.key}" ${c.key === now.key ? "selected" : ""}>${c.label}</option>`).join("")}</select></label>`;
 }
 
+// Pembatas 3 Rally Good dan 2 Rally Good. Hanya saat daftar memang diurutkan per Rally Good dan isinya campuran;
+// kalau diurutkan dengan cara lain, titik di tiap baris yang menunjukkannya.
+function groupHead(page, i) {
+  const key = (state.sort || { key: page.sort }).key;
+  if (state.view !== "screener" || !["signal", "rally"].includes(key)) return "";
+  const green = shownRows[i].m.green;
+  if (i > 0 && shownRows[i - 1].m.green === green) return "";
+  const n = shownRows.filter(r => r.m.green === green).length;
+  if (n === shownRows.length) return "";
+  const note = green === 3 ? "lengkap di ketiga timeframe" : `tinggal ${3 - green} timeframe lagi`;
+  return `<b>${green} Rally Good</b> <span>${n} saham, ${note}</span>`;
+}
+
 function table(page) {
   const now = state.sort || { key: page.sort, dir: -1 };
   const head = page.cols.map(c => {
     const on = c.key === now.key;
     return `<th scope="col" class="${c.left ? "l" : ""} ${c.cls || ""}" ${on ? `aria-sort="${now.dir > 0 ? "ascending" : "descending"}"` : ""}><button type="button" data-sort="${c.key}">${c.label}${on ? `<i class="${now.dir > 0 ? "asc" : ""}">${icon("down")}</i>` : ""}</button></th>`;
   }).join("");
-  const body = shownRows.map(r => `<tr data-symbol="${esc(r.symbol)}">${page.cols.map(c => `<td class="${c.left ? "l" : ""} ${c.cls || ""}">${c.html(r)}</td>`).join("")}</tr>`).join("");
+  const body = shownRows.map((r, i) => `${groupHead(page, i) ? `<tr class="gr"><th scope="colgroup" colspan="${page.cols.length}">${groupHead(page, i)}</th></tr>` : ""}<tr data-symbol="${esc(r.symbol)}">${page.cols.map(c => `<td class="${c.left ? "l" : ""} ${c.cls || ""}">${c.html(r)}</td>`).join("")}</tr>`).join("");
   return `<table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function phoneList() {
-  return `<ul class="ml">${shownRows.map(r => {
+  return `<ul class="ml">${shownRows.map((r, i) => {
     const right = r.t
       ? `<b class="${tone(r.t.peakPct)}">${pct(r.t.peakPct)}</b><span class="mu">kini <span class="${tone(r.t.lastPct)}">${pct(r.t.lastPct)}</span></span>`
       : `<b>${num(r.m.close)}</b><span class="${tone(r.m.change)}">${pct(r.m.change)}</span>`;
     const mid = r.t ? `<span class="mu">Rp ${num(r.t.base)} ke puncak ${num(r.t.peak)}</span>` : rangeBar(r.m);
     const sub = r.t ? `<span class="mu">${shortDate(r.t.date)}</span>` : segments(r.m);
-    return `<li><button type="button" class="mr" data-symbol="${esc(r.symbol)}"><span class="a"><b>${esc(r.symbol)}</b>${sub}</span><span class="b">${mid}</span><span class="e">${right}</span></button></li>`;
+    const group = groupHead(PAGES[state.view], i);
+    return `${group ? `<li class="gr">${group}</li>` : ""}<li><button type="button" class="mr" data-symbol="${esc(r.symbol)}"><span class="a"><b>${esc(r.symbol)}${state.view === "screener" ? rallyDots(r.m) : ""}</b>${sub}</span><span class="b">${mid}</span><span class="e">${right}</span></button></li>`;
   }).join("")}</ul>`;
 }
 
-const legend = () => `<div class="lgd"><span class="lgs"><span class="seg"><i class="on"></i><i class="part"></i><i class="lost"></i><i class="none"></i></span>Aktif, sebagian timeframe, gugur, belum ada</span><span>Urutan sinyal: ${SIGNALS.join(", ")}</span></div>`;
+const legend = () => `<div class="lgd"><span class="lgs"><span class="seg"><i class="on"></i><i class="part"></i><i class="lost"></i><i class="none"></i></span>Aktif, sebagian timeframe, gugur, belum ada</span><span>Urutan sinyal: ${SIGNALS.join(", ")}</span>${state.view === "screener" ? `<span class="lgs"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Titik Rally Good: 1D, 1H, 45M</span>` : ""}</div>`;
 
 const listFoot = () => `<footer class="ft">${state.view === "track-record" ? "" : legend()}<p>Bukan ajakan membeli atau menjual. Do Your Own Research.</p><p>Data terakhir ${esc(appData.last_updated || "-")}. © 2026 <a href="https://www.oktovaaaaa.id/" target="_blank" rel="noopener noreferrer">Oktovaaaaa</a></p></footer>`;
 
@@ -423,7 +445,7 @@ function renderPane() {
   const chartUrl = `${CHART_BASE_URL}?symbol=IDX%3A${encodeURIComponent(m.symbol)}&interval=D`;
   pane.innerHTML = `${back ? `<button type="button" class="bk" data-close>${icon("back")}${back}</button>` : ""}
     <div class="pb">
-      <div class="hd"><div><h2>${esc(m.symbol)}</h2><p>${m.active} dari 5 sinyal aktif${r.score ? `, skor ${r.score}` : ""}</p></div><div class="p">Rp ${num(m.close)}<small class="${tone(m.change)}">${pct(m.change, 2)} hari ini</small></div></div>
+      <div class="hd"><div><h2>${esc(m.symbol)}</h2><p>${m.green} Rally Good, ${m.active} dari 5 sinyal aktif${r.score ? `, skor ${r.score}` : ""}</p></div><div class="p">Rp ${num(m.close)}<small class="${tone(m.change)}">${pct(m.change, 2)} hari ini</small></div></div>
       ${h.days.length > 1 ? `<div class="chw" id="chart"></div>` : `<div class="rb">${rangeBar(m)}</div>`}
       ${plan(m)}${matrix(m)}${historyBlock(h)}
       <dl class="vl"><div><dt>Volume hari ini</dt><dd>${vol(m.volume)} lembar</dd></div></dl>

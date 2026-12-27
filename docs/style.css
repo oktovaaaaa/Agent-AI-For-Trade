@@ -113,6 +113,16 @@ select option { background: var(--panel); color: var(--ink); }
 .seg .part { background: linear-gradient(0deg, var(--accent) 50%, var(--off) 50%); }
 .seg .lost { background: repeating-linear-gradient(135deg, var(--down) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--down); }
 
+.dots { display: inline-flex; gap: 5px; vertical-align: middle; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mute); }
+.dots .on { background: var(--accent); box-shadow: none; }
+
+/* Judul kelompok 3 Rally Good dan 2 Rally Good, ikut menempel di atas saat digulir */
+.t .gr th { top: 36px; z-index: 1; background: var(--bg); padding: 14px 20px 8px; text-align: left; border-top: 0; font-size: 14px; }
+.gr b { font-size: 16px; font-weight: 600; color: var(--ink); }
+.gr span { margin-left: 6px; font-weight: 400; }
+.t tbody .gr { cursor: default; }
+
 .rng { display: flex; align-items: center; gap: 8px; width: 100%; }
 .rng em { font-style: normal; font-size: 13px; color: var(--mute); }
 .tr { flex: 1; height: 6px; border-radius: 3px; position: relative; background: linear-gradient(90deg, var(--zone-d) 0 34%, var(--off) 34% 72%, var(--zone-s) 72%); }
@@ -250,7 +260,9 @@ details[open] > summary .ic { transform: rotate(180deg); }
   .ss { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 14px; color: var(--mute); }
   .ss select { background: none; border: 0; color: var(--ink); font-size: 16px; font-weight: 500; height: 40px; text-align: right; }
   .ml { border-top: 1px solid var(--line); }
-  .mr { display: grid; grid-template-columns: 66px 1fr 78px; gap: 12px; align-items: center; width: 100%; padding: 0 16px; height: 64px; border-bottom: 1px solid var(--line); }
+  .ml .gr { position: sticky; top: 55px; z-index: 2; background: var(--bg); padding: 14px 16px 8px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--mute); }
+  .mr .dots { gap: 3px; margin-left: 6px; vertical-align: 2px; } .mr .dots i { width: 8px; height: 8px; }
+  .mr { display: grid; grid-template-columns: 92px 1fr 70px; gap: 12px; align-items: center; width: 100%; padding: 0 16px; height: 64px; border-bottom: 1px solid var(--line); }
   .mr:active { background: var(--row); }
   .mr .a b { display: block; font-size: 17px; font-weight: 600; line-height: 1.25; } .mr .a .mu { font-size: 14px; } .mr .b { font-size: 14px; }
   .mr .e { text-align: right; line-height: 1.3; font-size: 14px; } .mr .e b { display: block; font-size: 16px; font-weight: 600; } .mr .e > .mu { white-space: nowrap; }
