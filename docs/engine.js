@@ -462,6 +462,40 @@ function getPriceHistory(symbol) {
   return { days: days.filter(d => d.close > 0), base, tracked };
 }
 
+// Kapan demand ditembus. Bot tidak mencatat tanggalnya, jadi dihitung dari harga penutupan harian:
+// hari pertama harga tutup di bawah demand dan belum kembali ke atasnya. null kalau tidak bisa dipastikan.
+function demandBrokenOn(symbol, level, asOf) {
+  const days = getPriceHistory(symbol).days.filter(d => !asOf || d.date <= asOf);
+  let i = days.length;
+  while (i > 0 && days[i - 1].close < level) i--;
+  if (i === 0 || i === days.length) return null;
+  const gap = (new Date(days[i].date) - new Date(days[i - 1].date)) / 864e5;
+  return gap <= 5 ? days[i].date : null; // riwayat bolong: hari penembusannya tidak diketahui
+}
+
+// Riwayat satu sinyal di satu timeframe: mulai aktif (on) dan gugur (off), masing-masing { date, price }.
+// before = sinyal lawan yang lebih lama, sudah tidak berlaku.
+function signalEvent(m, i, k, asOf) {
+  const t = m.tfs[k], state = m.cells[i][k];
+  const at = x => x?.date ? { date: x.date, price: x.price ?? x.dot_close ?? null } : null;
+  let on = null, off = null, gain = null, cause = "";
+  if (i === 0) {
+    on = t.date ? { date: t.date, price: t.dot_close ?? null } : null;
+    off = at(t.red_dot); gain = t.gain_pct ?? null; cause = "titik merah";
+  } else if (i === 1) {
+    on = at(t.donalt?.golden); off = at(t.donalt?.death); gain = t.donalt?.golden?.gain_pct ?? null; cause = "Death Cross";
+  } else if (i === 2) {
+    const level = t.smc?.demand ?? null;
+    const day = state === LOST && level != null ? demandBrokenOn(m.symbol, level, asOf) : null;
+    off = day ? { date: day, price: level } : null; cause = "demand ditembus";
+  } else if (i === 3) {
+    on = at(t.scalping?.buy); off = at(t.scalping?.sell); gain = t.scalping?.buy?.gain_pct ?? null; cause = "sinyal SELL";
+  } else {
+    on = at(t.macd?.bull); off = at(t.macd?.bear); cause = "MACD bearish";
+  }
+  return state === LOST ? { state, on, off, gain, cause, before: null } : { state, on, off: null, gain, cause, before: off };
+}
+
 // ============================================================================
 // TRACK RECORD
 // Setiap sinyal dihitung sekali, dari harga saat pertama kali tercatat, dan yang gagal ikut dihitung.

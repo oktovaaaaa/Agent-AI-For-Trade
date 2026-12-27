@@ -168,10 +168,12 @@ summary::-webkit-details-marker { display: none; }
 .mx b { font-weight: 600; } .mx b .ic, .hd2 summary .ic, #guide summary .ic { width: 15px; height: 15px; color: var(--mute); vertical-align: -3px; margin-left: 4px; transition: transform .15s; }
 details[open] > summary .ic { transform: rotate(180deg); }
 .mx small { display: block; font-size: 13px; color: var(--mute); line-height: 1.3; }
+.mx small.dn { color: var(--down); }
 .k { text-align: center; font-size: 13px; color: var(--mute); }
-.k2 { color: var(--up); font-weight: 600; } .k1 { color: var(--down); text-decoration: line-through; }
+.k2 { color: var(--up); font-weight: 600; } .k1 { color: var(--down); font-weight: 600; }
+.mx .k small { font-weight: 400; white-space: nowrap; }
 .mx ul { padding: 2px 0 12px; display: grid; gap: 6px; font-size: 14px; }
-.mx li { display: grid; grid-template-columns: 44px 1fr; color: var(--mute); } .mx li b { color: var(--ink); }
+.mx li { display: grid; grid-template-columns: 44px 1fr; color: var(--mute); } .mx li > b { color: var(--ink); }
 
 .hi { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 14px; }
 .hi h3 { font-size: 15px; font-weight: 600; }

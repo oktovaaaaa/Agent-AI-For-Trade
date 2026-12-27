@@ -27,7 +27,8 @@ const shortDate = iso => { const d = isoDate(iso); return `${d.getDate()} ${MONT
 const longDate = iso => { const d = isoDate(iso); return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 // "21 Des 2026, 13:30 WIB (Kenaikan: ...)" menjadi "21 Des, 13.30"
 const signalDate = t => String(t || "").replace(/\s*\(Kenaikan.*$/i, "").replace(/ \d{4}/, "").replace(/ WIB/, "").replace(/(\d\d):(\d\d)/, "$1.$2").trim();
-const signalDay = t => signalDate(t).split(",")[0];
+const signalDay = t => /^\d{4}-/.test(t) ? shortDate(t) : signalDate(t).split(",")[0];
+const dayValue = t => parseIndoDate(t)?.getTime() ?? 0;
 
 // ---------------------------------------------------------------------------
 // State dan alamat (#menu/KODE), supaya tombol kembali dan tautan ke saham berfungsi
@@ -76,7 +77,8 @@ const STATE_WORD = ["belum ada", "gugur", "aktif", "sebagian"];
 
 function segments(m) {
   const label = SIGNALS.map((n, i) => `${n}: ${STATE_WORD[m.states[i]]}`).join(", ");
-  return `<span class="seg" role="img" aria-label="${m.active} dari 5 sinyal aktif. ${label}" title="${label}">${m.states.map(v => `<i class="${STATE_CLASS[v]}"></i>`).join("")}</span>`;
+  const dates = SIGNALS.map((n, i) => `${n}: ${reason(m, i)}`).join("\n");
+  return `<span class="seg" role="img" aria-label="${m.active} dari 5 sinyal aktif. ${label}" title="${dates}">${m.states.map(v => `<i class="${STATE_CLASS[v]}"></i>`).join("")}</span>`;
 }
 
 function rangeBar(m) {
@@ -86,8 +88,11 @@ function rangeBar(m) {
 }
 
 function lostText(m) {
-  const names = SIGNALS.filter((_, i) => m.states[i] === LOST);
-  return names.length ? names.join(", ") : "";
+  return SIGNALS.map((name, i) => {
+    if (m.states[i] !== LOST) return "";
+    const off = lastLost(m, i)?.off;
+    return `${name}${off ? ` ${signalDay(off.date)}` : ""}`;
+  }).filter(Boolean).join(", ");
 }
 
 // ---------------------------------------------------------------------------
@@ -299,68 +304,76 @@ function findStock(symbol) {
   return null;
 }
 
-// Satu kalimat alasan untuk tiap sinyal
-function reason(m, i) {
-  const st = m.states[i], on = m.cells[i].filter(v => v === ON).length;
-  if (i === 0) {
-    const red = m.tfs.find(t => t.red_dot?.active);
-    if (red) return `Titik merah muncul ${signalDay(red.red_dot.date)}`.trim();
-    return `${m.green} dari 3 timeframe`;
-  }
-  if (i === 1) {
-    if (st === LOST) {
-      const t = m.tfs.find(t => t.donalt?.golden && t.donalt?.death);
-      return t ? `Berbalik jadi Death Cross ${signalDay(t.donalt.death.date)}` : "Sudah berbalik turun";
-    }
-    const t = m.tfs.find(t => t.donalt?.golden && !t.donalt.golden.reversed);
-    return t ? `Sejak ${signalDay(t.donalt.golden.date)}` : "Belum ada";
-  }
-  if (i === 2) {
-    if (m.demand == null) return "Belum ada data area";
-    if (m.broken) return `Demand Rp ${num(m.demand)} sudah ditembus`;
-    return `Harga ${pct((m.close / m.demand - 1) * 100).replace(/[+−]/, "")} di atas demand`;
-  }
-  if (i === 3) return st === LOST ? "Tren sudah berbalik SELL" : st === ON ? `${on} dari 3 timeframe BUY` : "Tren masih SELL";
-  if (st === LOST) return "Sudah berbalik turun";
-  const t = m.tfs.find((t, k) => m.cells[4][k] === ON);
-  return t ? `Sejak ${signalDay(t.macd.bull.date)}` : "Belum ada";
+const asOf = () => state.view === "screener" ? state.date : null;
+const eventsOf = (m, i) => m.tfs.map((_, k) => signalEvent(m, i, k, asOf()));
+
+// Kejadian gugur yang paling baru dari ketiga timeframe
+function lastLost(m, i) {
+  const list = i === 2 ? [signalEvent(m, 2, 0, asOf())] : eventsOf(m, i);
+  return list.filter(e => e.state === LOST).sort((a, b) => dayValue(b.off?.date) - dayValue(a.off?.date))[0] || null;
 }
 
-// Rincian per timeframe: tanggal, harga, dan hasilnya
-function signalDetail(m, i) {
-  const at = x => x?.price ? ` di Rp ${num(x.price)}` : "";
-  const gain = v => v == null ? "" : ` (<span class="${tone(v)}">${pct(v)}</span>)`;
-  return m.tfs.map((t, k) => {
-    const out = [];
-    if (i === 0) {
-      if (t.date) out.push(`Titik hijau ${signalDate(t.date)}${t.dot_close ? ` di Rp ${num(t.dot_close)}` : ""}${gain(t.gain_pct)}`);
-      if (t.red_dot?.date) out.push(`Titik merah ${signalDate(t.red_dot.date)}${t.red_dot.dot_close ? ` di Rp ${num(t.red_dot.dot_close)}` : ""}`);
-    } else if (i === 1) {
-      const { golden, death } = t.donalt || {};
-      if (golden) out.push(`Golden Cross ${signalDate(golden.date)}${at(golden)}${gain(golden.gain_pct)}`);
-      if (death) out.push(`Death Cross ${signalDate(death.date)}${at(death)}`);
-    } else if (i === 2) {
-      const z = t.smc || {};
-      if (z.demand != null) out.push(`Demand Rp ${num(z.demand)}, supply Rp ${num(z.supply)}`);
-      const b = extractBreakoutInfo(z, m.labels[k]);
-      if (b) out.push(b.type === "Uji Resisten" ? "Sedang menguji area supply" : `${esc(b.type)} ${esc(b.price)}${b.date ? `, ${esc(b.date)}` : ""}`);
-      if ((z.status_7d || "").includes("BREAKDOWN")) out.push("Demand sudah ditembus");
-    } else if (i === 3) {
-      const { buy, sell, trend } = t.scalping || {};
-      if (trend) out.push(`Tren ${trend.includes("BUY") ? "BUY" : "SELL"}`);
-      if (buy) out.push(`BUY ${signalDate(buy.date)}${at(buy)}${gain(buy.gain_pct)}`);
-      if (sell) out.push(`SELL ${signalDate(sell.date)}${at(sell)}`);
-    } else {
-      const { bull, bear } = t.macd || {};
-      if (bull) out.push(`Bullish ${signalDate(bull.date)}${at(bull)}`);
-      if (bear) out.push(`Bearish ${signalDate(bear.date)}${at(bear)}`);
+// Satu kalimat per sinyal: aktif sejak kapan, atau gugur kapan
+function reason(m, i) {
+  const st = m.states[i];
+  if (i === 2) {
+    if (m.demand == null) return "Belum ada data area";
+    if (m.broken) {
+      const off = lastLost(m, 2)?.off;
+      return `Demand Rp ${num(m.demand)} ditembus${off ? ` ${signalDay(off.date)}` : ""}`;
     }
-    return `<li><b>${m.labels[k]}</b><span>${out.length ? out.join("<br>") : "Tidak ada sinyal"}</span></li>`;
+    return `Belum ditembus, harga ${pct((m.close / m.demand - 1) * 100).replace(/[+−]/, "")} di atasnya`;
+  }
+  if (st === LOST) {
+    const e = lastLost(m, i);
+    const off = e?.off ? `gugur ${signalDay(e.off.date)}` : "sudah gugur";
+    return e?.on ? `Aktif ${signalDay(e.on.date)}, ${off}` : off[0].toUpperCase() + off.slice(1);
+  }
+  const on = eventsOf(m, i).filter(e => e.state === ON);
+  if (st === PARTIAL) return `Baru ${on.length} dari 3 timeframe`;
+  if (st === NONE) return i === 3 ? "Tren masih SELL" : "Belum ada";
+  const days = on.filter(e => e.on).sort((a, b) => dayValue(a.on.date) - dayValue(b.on.date));
+  if (!days.length) return "Masih aktif";
+  // Rally Good baru lengkap saat timeframe terakhir menyala; sinyal lain cukup satu timeframe
+  return i === 0 ? `Lengkap sejak ${signalDay(days[days.length - 1].on.date)}` : `Aktif sejak ${signalDay(days[0].on.date)}`;
+}
+
+// Rincian per timeframe: tanggal, jam, harga, dan hasilnya
+function signalDetail(m, i) {
+  const at = x => `${/^\d{4}-/.test(x.date) ? shortDate(x.date) : signalDate(x.date)}${x.price ? ` di Rp ${num(x.price)}` : ""}`;
+  return eventsOf(m, i).map((e, k) => {
+    const out = [], gain = e.gain == null ? "" : `<span class="${tone(e.gain)}">${pct(e.gain)}</span>`;
+    if (i === 2) {
+      const z = m.tfs[k].smc || {};
+      if (z.demand == null) out.push("Belum ada data area");
+      else {
+        if (e.state === LOST) out.push(`<b class="dn">Gugur</b> ${e.off ? `${at(e.off)}, harga tutup di bawah demand` : `demand Rp ${num(z.demand)} sudah ditembus, tanggalnya tidak tercatat`}`);
+        else out.push(`${e.state === ON ? `<b class="up">Aktif</b> selama harga di atas` : "Harga masih jauh dari demand"} Rp ${num(z.demand)}`);
+        out.push(`Supply Rp ${num(z.supply)}`);
+        const b = extractBreakoutInfo(z, m.labels[k]);
+        if (b) out.push(b.type === "Uji Resisten" ? "Sedang menguji area supply" : `${esc(b.type)} ${esc(b.price)}${b.date ? `, ${esc(b.date)}` : ""}`);
+      }
+    } else if (e.state === ON) {
+      out.push(`<b class="up">Aktif</b> ${e.on ? `sejak ${at(e.on)}` : "tanggal awalnya tidak tercatat"}${gain ? `, kini ${gain}` : ""}`);
+      out.push(`Belum gugur, belum ada ${e.cause}${e.before ? ` baru (terakhir ${signalDay(e.before.date)})` : ""}`);
+    } else if (e.state === LOST) {
+      if (e.on) out.push(`Aktif ${at(e.on)}`);
+      out.push(`<b class="dn">Gugur</b> ${e.off ? at(e.off) : ""} karena ${e.cause}${gain && e.on ? `, hasil ${gain}` : ""}`);
+    } else {
+      out.push(`Belum aktif${e.before ? `, ${e.cause} terakhir ${signalDay(e.before.date)}` : ""}`);
+    }
+    return `<li><b>${m.labels[k]}</b><span>${out.join("<br>")}</span></li>`;
   }).join("");
 }
 
+// Kotak status: kata dan tanggalnya. Di bawah "aktif" = sejak kapan, di bawah "gugur" = kapan berbalik.
+function statusCell(e) {
+  const d = e.state === ON ? e.on : e.state === LOST ? e.off : null;
+  return `<span class="k k${e.state}">${["–", "gugur", "aktif"][e.state]}${d ? `<small>${signalDay(d.date)}</small>` : ""}</span>`;
+}
+
 function matrix(m) {
-  return `<div class="mx"><div class="mxh"><span></span>${m.labels.map(l => `<span>${l}</span>`).join("")}</div>${SIGNALS.map((name, i) => `<details><summary><span class="n"><b>${name}${icon("down")}</b><small>${reason(m, i)}</small></span>${m.cells[i].map(v => `<span class="k k${v}">${["–", "gugur", "aktif"][v]}</span>`).join("")}</summary><ul>${signalDetail(m, i)}</ul></details>`).join("")}</div>`;
+  return `<div class="mx"><div class="mxh"><span></span>${m.labels.map(l => `<span>${l}</span>`).join("")}</div>${SIGNALS.map((name, i) => `<details><summary><span class="n"><b>${name}${icon("down")}</b><small class="${m.states[i] === LOST ? "dn" : ""}">${reason(m, i)}</small></span>${eventsOf(m, i).map(statusCell).join("")}</summary><ul>${signalDetail(m, i)}</ul></details>`).join("")}</div>`;
 }
 
 function plan(m) {
